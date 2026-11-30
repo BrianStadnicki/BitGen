@@ -1,0 +1,66 @@
+#    --pass-zbs-syncthreads-or=true
+## True
+
+```bash
+LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py \
+    -f=${BITGEN_ROOT}/datasets_small/snort_small.regex \
+    -i=${BITGEN_ROOT}/datasets_small/snort_10KB.input \
+    --input-size=10000 --repeat-input=100000 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=2 \
+    --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0 \
+    --check 1 \
+    --pass-graph-break=-1 \
+    --pass-cc-advanced=1 --pass-cc-advanced-max=8 \
+    --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1 \
+    --pass-zbs-syncthreads-or=true
+```
+
+----- Timing Data -----
+  group   exe   app       name  exec_num     duration  avg_duration  input_size     throughput      count  ref_count check
+0  None  None  None  transpose         8    49.477710      6.184714  953.674316  157899.385372        NaN        NaN   NaN
+1  None  None  None  run_regex         8  1740.278405    217.534801  953.674316    4489.224240  1600000.0  1600000.0  True
+Total count: 1600000.0
+Total count ref: 1600000.0
+True count: 1
+False count: 0
+
+-----------------------
+
+Data saved to /BitGen/raw_results/ac/20261130-174951.csv
+
+## False
+
+```bash
+LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py \
+    -f=${BITGEN_ROOT}/datasets_small/snort_small.regex \
+    -i=${BITGEN_ROOT}/datasets_small/snort_10KB.input \
+    --input-size=10000 --repeat-input=100000 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=2 \
+    --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0 \
+    --check 1 \
+    --pass-graph-break=-1 \
+    --pass-cc-advanced=1 --pass-cc-advanced-max=8 \
+    --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1 \
+    --pass-zbs-syncthreads-or=false
+```
+
+----- Timing Data -----
+  group   exe   app       name  exec_num     duration  avg_duration  input_size     throughput      count  ref_count check
+0  None  None  None  transpose         8    51.799614      6.474952  953.674316  150821.587189        NaN        NaN   NaN
+1  None  None  None  run_regex         8  1782.400841    222.800105  953.674316    4383.133031  1600000.0  1600000.0  True
+Total count: 1600000.0
+Total count ref: 1600000.0
+True count: 1
+False count: 0
+
+-----------------------
+
+Data saved to /BitGen/raw_results/ac/20261130-175119.csv
+
+## Conclusion
+
+Currently no perf difference
+
+# broken
+
+```bash
+LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/testing/testing.regex     -i=${BITGEN_ROOT}/datasets_small/snort_10KB.input     --input-size=10000 --repeat-input=100000 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=2     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-syncthreads-or=false
+```

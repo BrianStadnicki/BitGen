@@ -135,6 +135,31 @@ LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py \
     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1
 ```
 
+``` bash
+LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py \
+    -f=${BITGEN_ROOT}/datasets_small/snort_small.regex \
+    -i=${BITGEN_ROOT}/datasets_small/snort_10KB.input \
+    --input-size=10000 --repeat-input=100000 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=2 \
+    --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0 \
+    --check 1 \
+    --pass-graph-break=-1 \
+    --pass-cc-advanced=1 --pass-cc-advanced-max=8 \
+    --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1 \
+    --pass-zbs-syncthreads-or=true
+```
+
+```bash
+LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py \
+    -f=${BITGEN_ROOT}/datasets/ANMLZoo/Snort/regex/snort.1chip.fix.icgrep.anml.unique.regex \
+    -i=${BITGEN_ROOT}/datasets/ANMLZoo/Snort/inputs/snort_1MB.input \
+    --input-size=10000 --repeat-input=1 --multi-input=1  --split-input=1 --regex_num_from_file=100 --regex_group_number=4 \
+    --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0 \
+    --check 1 \
+    --pass-graph-break=-1 \
+    --pass-cc-advanced=1 --pass-cc-advanced-max=8 \
+    --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1
+```
+
 If the execution is successful, you will see timing data and a validation message.
 ```
 ...
