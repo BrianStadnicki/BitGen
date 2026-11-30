@@ -2,7 +2,7 @@ from .inst import BsInst, BsInstType
 
 
 class BsAssign(BsInst):
-    def __init__(self, operands: tuple[int | str], ret: int | list[int] = 0) -> None:
+    def __init__(self, operands: tuple[int | str | list[int]], ret: int | list[int] = 0) -> None:
         super().__init__(BsInstType.ASSIGN, operands, ret)
         self.n_operand = 1
         self.operand1 = operands[0]

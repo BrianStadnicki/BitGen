@@ -43,16 +43,15 @@ class remove_alias_pass:
                 for operand_id in range(inst.n_operand):
                     operand = inst.operands[operand_id]
                     if operand in self.alias:
-                        if inst.n_operand == 1:
-                            new_insts[inst_id].operands = (self.alias[operand],) # pyright: ignore[reportOptionalMemberAccess, reportArgumentType]
+                        if len(new_insts[inst_id].operands) == 1: # type: ignore
+                            new_insts[inst_id].operand1 = self.alias[operand] # type: ignore
+                            new_insts[inst_id].operands = (self.alias[operand],) # type: ignore
+                        elif operand_id == 0:
+                            new_insts[inst_id].operand1 = self.alias[operand] # type: ignore
+                            new_insts[inst_id].operands = (self.alias[operand], new_insts[inst_id].operand2) # type: ignore
                         else:
-                            new_insts[inst_id].operands = (new_insts[inst_id].operands[0],self.alias[operand]) # pyright: ignore[reportAttributeAccessIssue, reportOptionalMemberAccess, reportArgumentType]
-
-                        # TODO(tge): Fix operand1 usage
-                        if operand_id == 0:
-                            new_insts[inst_id].operand1 = self.alias[operand] # pyright: ignore
-                        elif operand_id == 1:
-                            new_insts[inst_id].operand2 = self.alias[operand] # pyright: ignore
+                            new_insts[inst_id].operand2 = self.alias[operand] # type: ignore
+                            new_insts[inst_id].operands = (new_insts[inst_id].operand1, self.alias[operand]) # type: ignore
         new_insts_ = [inst for inst in new_insts if inst != None]
 
         return new_insts_, var_name_map

@@ -365,34 +365,34 @@ class NFA:
             print(f"sequence_node_percent: {sequence_node_num / len(self.graph.nodes())}")
             print(f"sequence_node_percent: {sequence_node_num / len(self.graph.nodes())}", file=sys.stderr)    
 
-    def get_always_active_states(self):
-        states = []
+    def get_always_active_states(self) -> list[State]:
+        states: list[State] = []
         for state_id in self.always_active_map.keys():
             states.append(self.states[state_id])
         return states
 
-    def get_start_states(self):
-        states = []
+    def get_start_states(self) -> list[State]:
+        states: list[State] = []
         for state_id in self.start_active_map.keys():
             states.append(self.states[state_id])
         return states
 
-    def get_neighbor_states(self, state) -> list[State]:
+    def get_neighbor_states(self, state: State) -> list[State]:
         states: list[State] = []
         if self.graph_csr:
             for neighbor_id in self.graph_csr[state.id].indices:
-                states.append(self.states[neighbor_id])
+                states.append(self.states[neighbor_id]) # pyright: ignore[reportArgumentType]
         return states
 
-    def init_neighbor_states(self):
+    def init_neighbor_states(self) -> None:
         for state in self.states.values():
             state.neighbors = self.get_neighbor_states(state)
 
-    def parse(self):
+    def parse(self) -> None:
         self.load_anml()
         self.init_neighbor_states()
 
-    def visualize(self):
+    def visualize(self) -> None:
         import matplotlib.pyplot as plt
         if (self.state_num > 32):
             print("NFA state number > 32. Ignore NFA visualization.")

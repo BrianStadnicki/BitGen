@@ -2,7 +2,7 @@ from .inst import BsInst, BsInstType
 
 
 class BsOr(BsInst):
-    def __init__(self, operands: tuple[int, int], ret: int = 0):
+    def __init__(self, operands: tuple[int | list[int], int], ret: int = 0):
         super().__init__(BsInstType.OR, operands, ret)
         self.n_operand = 2
         self.operand1 = operands[0]

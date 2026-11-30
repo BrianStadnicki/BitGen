@@ -28,17 +28,17 @@ def in_list(l, item):
 class BitstreamCompiler:
     def __init__(self, nfa: NFA):
         self.nfa = nfa
-        self.insts = []
+        self.insts: list[list[BsInst]] = []
         self.paths_state = []
-        self.paths_inst = []
-        self.var_name_map: dict[int,str] = {}  # var_id -> var_name
+        self.paths_inst: list[list[BsInst]] = []
+        self.var_name_map: dict[int | str | list[int],str] = {}  # var_id -> var_name
         self.name_var_map: dict[str,int] = {}  # var_name -> var_id
         self.var_prefix_count: dict[str,int] = {}
 
         self.cc_stream: dict[int,int] = {}  # state_id -> cc_var_id
         self.cc_insts: list[BsInst] = []
 
-    def get_var_name_by_id(self, var_id: int) -> str:
+    def get_var_name_by_id(self, var_id: int | str | list[int]) -> str:
         return self.var_name_map[var_id]
 
     def get_var_id_by_name(self, var_name: str) -> int:
@@ -87,7 +87,7 @@ class BitstreamCompiler:
             )
             gen.lower()
 
-    def find_state_in_path(self, state_id, path: list[int] | int, level=0) -> tuple[Literal[True], int] | tuple[Literal[False], int]:
+    def find_state_in_path(self, state_id: int, path: list[int] | int, level: int = 0) -> tuple[bool, int]:
         level_next = level
         if isinstance(path, list):
             for item in path:
@@ -98,14 +98,13 @@ class BitstreamCompiler:
                 if found:
                     return True, level_next
             return False, level
-        elif isinstance(path, int):
+        else:
             if path == state_id:
                 return True, level_next
             else:
                 return False, level_next
-        return False, level_next
 
-    def tranform_loop(self, insts: list[BsInst], state_path_to_state: list[int] | int, neighbor_id: int):
+    def tranform_loop(self, insts: list[BsInst], state_path_to_state: list[int] | int, neighbor_id: int) -> None:
         print(insts)
         has_loop, level = self.find_state_in_path(neighbor_id, state_path_to_state)
         if has_loop:
@@ -121,17 +120,17 @@ class BitstreamCompiler:
         marker_stream: int,
         state_path_to_state: list[int],  # Excluded state,
         insts_before: list[BsInst], 
-    ) -> tuple[list[BsInst], list[int], int] | tuple[Any | list[BsInst], Any | list[Any], Any | int]:
+    ) -> tuple[list[BsInst], list[int], int | list[int]]:
         print("~~~~~ state", state.id)
         print("~~~~~ state_path_to_state_excluded", state_path_to_state)
         insts: list[BsInst] = []
 
-        state_insts = []
+        state_insts: list[BsInst] = []
         # Check cc strream already exists
         if self.cc_stream.get(state.id) is None:
             cc_var = self.create_var("cc")
             inst_match = BsMatch(
-                [self.input_stream_var, f"{state.symbol_set_expr}"],
+                (self.input_stream_var, f"{state.symbol_set_expr}"),
                 cc_var,
             )
             self.cc_insts.append(inst_match)
@@ -140,39 +139,38 @@ class BitstreamCompiler:
             cc_var = self.cc_stream[state.id]
 
         inst_and = BsAnd(
-            [marker_stream, cc_var],
+            (marker_stream, cc_var),
             self.create_var("and"),
         )
         state_insts.append(inst_and)
         inst_advance = BsAdvance(
-            [inst_and.ret, 1],
+            (inst_and.ret, 1),
             self.create_var("adv"),
         )
         state_insts.append(inst_advance)
         if state.is_report():
             inst_or = BsOr(
-                [self.out_stream_var, inst_advance.ret],
+                (self.out_stream_var, inst_advance.ret),
                 self.out_stream_var,
             )
             inst_or.ret_type = ""
             state_insts.append(inst_or)
 
-        inst_state = BsState([state_insts], inst_advance.ret, str(state.id))
+        inst_state = BsState((state_insts,), inst_advance.ret, str(state.id))
         insts.append(inst_state)
 
         if state.neighbors is None or len(state.neighbors) == 0:
             print("no neighbor:", insts)
             return insts, [state.id], inst_state.ret
 
-        block_body_insts = []
-        block_body_state_paths = []
-        block_body_result_marker_streams = []
-        state_path_from_state = []  # include the state
-        result_marker_streams = None
+        block_body_insts: list[list[BsInst]] = []
+        block_body_state_paths: list[list[int]] = []
+        block_body_result_marker_streams: list[int | list[int]] = []
+        state_path_from_state: list[int] = []  # include the state
         # One neignbor is stored in Block, and multiple neighbors's results are connected by or
-        neighbor_not_in_loop = []
+        neighbor_not_in_loop: list[State] = []
         for neighbor in state.neighbors:
-            found, level = self.find_state_in_path(neighbor.id, state_path_to_state)
+            found, _ = self.find_state_in_path(neighbor.id, state_path_to_state)
             if found:
                 print(f"Loop found. {neighbor.id} {state_path_to_state + [state.id]}")
                 self.tranform_loop(
@@ -203,26 +201,26 @@ class BitstreamCompiler:
             block_res_var = block_body_result_marker_streams[0]
             state_path_from_state = [state.id] + block_body_state_paths[0]
         else:
-            block_result_vars: list[int] = []
+            block_result_vars: list[int | list[int]] = []
             block_insts: list[BsInst] = []
             for idx, block_body_inst in enumerate(block_body_insts):
                 print(f"body_{idx}: {block_body_inst}")
                 block_inst = BsBlock(
-                    [block_body_inst], block_body_result_marker_streams[idx],
+                    (block_body_inst,), block_body_result_marker_streams[idx],
                     name = f"From state {state.id} to {state.neighbors[idx].id}"
                 )
                 block_result_vars.append(block_inst.ret)
                 block_insts.append(block_inst)
-                state_path_from_state.append([state.id] + block_body_state_paths[idx])
+                state_path_from_state.extend([state.id] + block_body_state_paths[idx])
 
             # The results of multiple neighbors are connect by OR
             block_res_var = self.create_var("block_res")
             for idx, block_result_var in enumerate(block_result_vars):
                 if idx == 0:
-                    assign_inst = BsAssign([block_result_var], block_res_var)
+                    assign_inst = BsAssign((block_result_var,), block_res_var)
                     block_insts.append(assign_inst)
                 else:
-                    or_inst = BsOr([block_result_var, block_res_var], block_res_var)
+                    or_inst = BsOr((block_result_var, block_res_var), block_res_var)
                     or_inst.ret_type = ""
                     block_insts.append(or_inst)
             insts += block_insts
@@ -243,20 +241,20 @@ class BitstreamCompiler:
         start_states = self.nfa.get_start_states()
 
         states = start_states + always_active_states
-        for idx, state in enumerate(states):
+        for _, state in enumerate(states):
             if state.start == 0:
                 inst_assign = BsCall(
-                    ["create_start", f"len(input_stream) + 1"],
+                    ("create_start", f"len(input_stream) + 1"),
                     self.create_var("start"),
                 )
             elif state.start == 1:
                 inst_assign = BsCall(
-                    ["create_ones", f"len(input_stream) + 1"],
+                    ("create_ones", f"len(input_stream) + 1"),
                     self.create_var("start"),
                 )
-            marker_stream = inst_assign.ret
+            marker_stream = inst_assign.ret # pyright: ignore[reportPossiblyUnboundVariable]
 
-            insts, path_from_state_included, result_marker_stream = self.compile_state(
+            insts, path_from_state_included, _ = self.compile_state(
                 state, marker_stream, [], []
             )
             path = path_from_state_included

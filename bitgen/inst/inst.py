@@ -36,7 +36,7 @@ class BsInstType(Enum):
 
 
 class BsInst:
-    def __init__(self, inst_type: BsInstType, operands: tuple[int] | tuple[int, int] | tuple["BsBlock", "BsBlock | None"] | tuple[list["BsInst"]] | tuple["BsInst"] | tuple[None] | tuple[str, str] | tuple[int, str] | tuple[str] | tuple[int | str], ret: int | list[int]) -> None:
+    def __init__(self, inst_type: BsInstType, operands: tuple[int] | tuple[int | list[int], int] | tuple["BsBlock", "BsBlock | None"] | tuple[list["BsInst"]] | tuple["BsInst"] | tuple[None] | tuple[str, str] | tuple[int, str] | tuple[str] | tuple[int | str | list[int]], ret: int | list[int]) -> None:
         self.type = inst_type
         self.operands = operands
         self.ret = ret
