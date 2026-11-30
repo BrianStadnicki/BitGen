@@ -353,6 +353,17 @@ static __device__ __noinline__ bool bs_all_zeros(uint32_t *bs,
   return true;
 }
 
+
+static __device__ __noinline__ bool bs_all_zeros2(uint32_t *bs,
+                                                 uint32_t n_unit_basic) {
+  __shared__ uint32_t result;
+  result = 0;
+  for (uint32_t idx = threadIdx.x; idx < n_unit_basic; idx += blockDim.x) {
+    result = __syncthreads_or(bs[idx] != 0);
+  }
+  return result == 0;
+}
+
 static __device__ __forceinline__ bool block_all_zeros(uint32_t bs,
                                                        uint32_t *zero_flag) {
   __syncthreads();
@@ -371,6 +382,12 @@ static __device__ __forceinline__ bool block_all_zeros(uint32_t bs,
   // if (warp_any && threadIdx.x % 32 == 0) atomicOr(&any_non_zero, 1);
   // __syncthreads();
   // return (any_non_zero == 0);
+}
+
+static __device__ __forceinline__ bool block_all_zeros3(uint32_t bs,
+                                                       uint32_t *zero_flag) {
+  *zero_flag = __syncthreads_or(bs);
+  return *zero_flag == 0;
 }
 
 static __device__ __forceinline__ bool block_all_zeros2(uint32_t bs, uint32_t *zero_flag) {

@@ -280,7 +280,7 @@ class short_circuit_pass:
                             )
                             str_if_inst = BsStr(
                                 (
-                                    f"if (block_all_zeros({var_name_map[ret_id]}, &zero_flag)) {{ goto LABEL{removed_chain_num}; }}",
+                                    f"if (block_all_zeros{"3" if cfg.GLOBAL_CONFIG["pass_zbs_syncthreads_or"] else ""}({var_name_map[ret_id]}, &zero_flag)) {{ goto LABEL{removed_chain_num}; }}",
                                 )
                             )
                             str_if_inst.comment = "sync point"
@@ -294,7 +294,7 @@ class short_circuit_pass:
                             )
                             str_if_inst = BsStr(
                                 (
-                                    f"if (block_all_zeros({var_name_map[ret_id]}, &zero_flag)) {{ goto LABEL{removed_chain_num}; }}",
+                                    f"if (block_all_zeros{"3" if cfg.GLOBAL_CONFIG["pass_zbs_syncthreads_or"] else ""}({var_name_map[ret_id]}, &zero_flag)) {{ goto LABEL{removed_chain_num}; }}",
                                 )
                             )
                             str_if_inst.comment = "sync point"
@@ -318,7 +318,7 @@ class short_circuit_pass:
                     ret_id = and_inst.ret
                     str_if_inst = BsStr(
                         (
-                            f"if (block_all_zeros({var_name_map[ret_id]}, &zero_flag)) {{ goto LABEL{removed_chain_num}; }}",
+                            f"if (block_all_zeros{"3" if cfg.GLOBAL_CONFIG["pass_zbs_syncthreads_or"] else ""}({var_name_map[ret_id]}, &zero_flag)) {{ goto LABEL{removed_chain_num}; }}",
                             # f"if (block_all_zeros({var_name_map[ret_id]})) {{ if(threadIdx.x==0){{printf(\"break at {and_inst_id/short_circuit_interval}\\n\");}} goto LABEL{removed_chain_num}; }}"
                             # f"if (warp_all_zeros({var_name_map[ret_id]})) {{ if(threadIdx.x==0){{printf(\"break\\n\");}}__syncthreads();  goto LABEL{removed_chain_num};  }} __syncthreads();"
                             # f"skip_flag = warp_all_zeros({var_name_map[ret_id]});"

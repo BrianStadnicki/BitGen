@@ -34,6 +34,7 @@ class Config(TypedDict):
     parallel_compile_cuda: int
     parallel_compile_cuda_lto: int
     backend: str
+    pass_zbs_syncthreads_or: bool
 
     # Backend config: CUDA
     block_size: tuple[int, int, int]
@@ -89,6 +90,7 @@ GLOBAL_CONFIG: Config = {
     "parallel_compile_parabix": 0,
     "parallel_compile_cuda": 0,
     "parallel_compile_cuda_lto": 0,
+    "pass_zbs_syncthreads_or": False,
     "backend": "cuda",
 
     # Backend config: CUDA

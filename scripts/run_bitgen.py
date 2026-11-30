@@ -452,6 +452,12 @@ def main():
         help="Interval to insert short circuit.",
     )
     args_parser.add_argument(
+            "--pass-zbs-syncthreads-or",
+            default=False,
+            type=bool,
+            help="Use optimised ZBS check with __syncthreads_or",
+        )
+    args_parser.add_argument(
         "--pass-short-circuit-interval-disable",
         default=0,
         type=int,
@@ -567,6 +573,7 @@ def main():
     cfg.GLOBAL_CONFIG["parallel_compile_parabix"] = args.parallel_compile_parabix
     cfg.GLOBAL_CONFIG["parallel_compile_cuda"] = args.parallel_compile_cuda
     cfg.GLOBAL_CONFIG["parallel_compile_cuda_lto"] = args.parallel_compile_cuda_lto
+    cfg.GLOBAL_CONFIG["pass_zbs_syncthreads_or"] = args.pass_zbs_syncthreads_or
 
     cfg.GLOBAL_CONFIG["backend"] = args.backend
 
