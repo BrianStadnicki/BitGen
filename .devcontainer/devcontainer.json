@@ -28,6 +28,7 @@
     "runArgs": [
         "--network=host",
         "--gpus",
+        "--cap-add SYS_ADMIN",
         "all"
     ]
 }

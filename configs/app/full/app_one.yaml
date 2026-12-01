@@ -1,0 +1,8 @@
+conifg_name: "app_full"
+root: "${BITGEN_ROOT}/datasets/"
+
+apps:
+  - name: "Brill"
+    type: "file"
+    regex: "ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex"
+    input: "ANMLZoo/Brill/inputs/brill_1MB.input"

@@ -188,14 +188,10 @@ metrics = [
 ]
 
 def cuda_profile():
-    kernel_name = "KernelGenerated"
+    kernel_name = "\"KernelGenerated\""
     metrics_str = ",".join(metrics)
     profile_cmd = [
         "ncu",
-        "--target-processes",
-        "application-only",
-        "--metrics",
-        metrics_str,
         "--kernel-name",
         kernel_name,
         "--launch-skip",  # skip times
@@ -277,15 +273,18 @@ if __name__ == "__main__":
                 global_timer.set_app(cmd["app"])
                 global_timer.set_exe(cmd["exec"])
 
-                call_run(app, exec, type, command)
+                
+
+                if args.profile:
+                    output = exe_command(command)
+                    print("stdout", output.stdout)
+                    print("stderr", output.stderr)
+                    ncu_output = parse_ncu_csv(output.stdout)
+                    print(ncu_output)
+                else:
+                    call_run(app, exec, type, command)
                 global_timer.display_timings()
 
-                # if args.profile:
-                #     output = exe_command(command)
-                #     print("stdout", output.stdout)
-                #     # print("stderr", output.stderr)
-                #     ncu_output = parse_ncu_csv(output.stdout)
-                #     print(ncu_output)
                 #     profile_result = {
                 #         "app": app,
                 #         "exec": exec,

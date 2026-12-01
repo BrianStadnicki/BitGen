@@ -43,8 +43,8 @@ setup(
             ],
             include_dirs=["bitgen/template/cuda"],
             extra_compile_args={
-                "cxx": ["-O3", "-std=c++17"],
-                "nvcc": ["-O3", "-std=c++17"] + get_cuda_arch_flags(),
+                "cxx": ["-O3", "-std=c++20"],
+                "nvcc": ["-O3", "-std=c++20"] + get_cuda_arch_flags(),
             },
         )
     ],
