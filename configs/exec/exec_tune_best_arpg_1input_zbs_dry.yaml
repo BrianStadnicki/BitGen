@@ -13,6 +13,7 @@ common_params:
   warmup_iters: 8
   exec_iters: 8
   dry_run: 1
+  only_output_groupings: true
 
 schemes:
 

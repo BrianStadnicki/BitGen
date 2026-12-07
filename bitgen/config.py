@@ -4,6 +4,7 @@ class Config(TypedDict):
     warmup_iters: int
     exec_iters: int
     dry_run: bool
+    only_output_groupings: bool
 
     # Regex config
     regex_num: int
@@ -62,6 +63,7 @@ GLOBAL_CONFIG: Config = {
     "warmup_iters": 0,
     "exec_iters": 0,
     "dry_run": False,
+    "only_output_groupings": False,
 
     # Regex config
     "regex_num": 0,

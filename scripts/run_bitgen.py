@@ -17,8 +17,11 @@ from cuda.bindings import driver
 from k_means_constrained import KMeansConstrained
 from sklearn.feature_extraction.text import TfidfVectorizer
 import numpy as np
+import json
 
 from bitgen.from_icgrep import (
+    init_cached_module_path,
+    init_cached_path,
     run_regex_kernel,
     compile_regex,
     compile_regex_group_list,
@@ -202,7 +205,7 @@ def balance_regex_groups(regex_list: list[str], regex_group_number: int) -> list
 
 
 def run_bitgen_group_list(
-    regex_group_list, input_path, input_stream_tensor, basic_stream_tensor
+    regex_group_list: list[list[str]], input_path, input_stream_tensor, basic_stream_tensor
 ):
     assert isinstance(regex_group_list, list)
     assert isinstance(regex_group_list[0], list)
@@ -210,6 +213,22 @@ def run_bitgen_group_list(
     print(
         f"Regex group list info: regex_num={sum([len(group) for group in regex_group_list])}, list_size = {len(regex_group_list)}, group_size = {len(regex_group_list[0])}"
     )
+
+    init_cached_path()
+    init_cached_module_path()
+
+    os.makedirs(
+            os.path.join(os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"]),
+            exist_ok=True,
+    )
+    regex_file = os.path.join(
+        os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"], "regex_groups.json"
+    )
+    with open(regex_file, "w", encoding="utf-8") as f:
+        json.dump(regex_group_list, f, ensure_ascii=False, indent=4)
+
+    if cfg.GLOBAL_CONFIG["only_output_groupings"]:
+        return
     
     if cfg.GLOBAL_CONFIG["regex_group_serial"]:
         for regex_group_id, regex_group in enumerate(regex_group_list):
@@ -387,6 +406,12 @@ def main():
         default=0,
         type=int,
         help="Dry run. Only compile the regex.",
+    )
+    args_parser.add_argument(
+        "--only_output_groupings",
+        default=False,
+        type=bool,
+        help="Even more dry run. Only group the regexes together"
     )
         
 
@@ -608,6 +633,7 @@ def main():
     cfg.GLOBAL_CONFIG["warmup_iters"] = args.warmup_iters
     cfg.GLOBAL_CONFIG["exec_iters"] = args.exec_iters
     cfg.GLOBAL_CONFIG["dry_run"] = args.dry_run
+    cfg.GLOBAL_CONFIG["only_output_groupings"] = args.only_output_groupings
 
     # Regex config
     cfg.GLOBAL_CONFIG["regex_num"] = args.regex_num_from_file
