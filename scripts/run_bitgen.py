@@ -155,7 +155,7 @@ def regex_custom_length(regex: str) -> int:
 
 def balance_regex_groups(regex_list: list[str], regex_group_number: int) -> list[list[str]]:
     if cfg.GLOBAL_CONFIG["balance_regex_groups"] == "k-means":
-        
+        regex_list.sort(key=regex_custom_length)
         regexes_features = [list(extract_regex_features(reg)) for reg in regex_list]
         vectoriser = TfidfVectorizer(analyzer=lambda features: features) # pyright: ignore[reportUnknownLambdaType]
         X: np.ndarray[np.float64] = vectoriser.fit_transform(regexes_features).toarray() # type: ignore
