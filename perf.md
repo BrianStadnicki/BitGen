@@ -106,7 +106,8 @@ LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/data
 # Perf testing
 
 ```bash
-LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_config.py --app configs/app/full/app_one.yaml --exec configs/exec/exec_tune_best_arpg_1input.yaml --profile```
+LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_config.py --app configs/app/full/app_one.yaml --exec configs/exec/exec_tune_best_arpg_1input.yaml --profile
+```
 
 ```bash
 ncu --kernel-name "KernelGenerated" --launch-skip 5 --launch-count 1 python /BitGen/scripts/run_bitgen.py -f=/BitGen/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=/BitGen/datasets/ANMLZoo/Brill/inputs/brill_1MB.input --input-size=1000000 --repeat-input=1 --multi-input=1 --split-input=1 --regex_num_from_file=100 --regex_group_number=10 --parallel_compile_parabix=1 --parallel_compile_cuda_lto=0 --warmup_iters=8 --exec_iters=8 --backend=cuda --parallel_compile_cuda=1 --regex_group_number=512 --cuda-register-num=64 --cuda_block_size=256 --pass-cc-advanced=1 --pass-cc-advanced-max=16 --pass-short-circuit=1 --pass-short-circuit-interval=4 --pass-short-circuit-syncpoint=1 --pass-graph-break=-1
@@ -227,4 +228,25 @@ Length: 1, dtype: str
 55   0       42106   python3.13  127.0.0.1  KernelGenerated        1      13  ...              NaN           NaN     WorkloadImbalance       OPT  One or more SMSPs have a much higher number of...                 global              7.598
 56   0       42106   python3.13  127.0.0.1  KernelGenerated        1      13  ...              NaN           NaN     WorkloadImbalance       OPT  One or more L1 Slices have a much higher numbe...                 global              7.598
 
+```
+
+# Larger perf tests
+
+
+```
+LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_10MB.input     --input-size=10000 --repeat-input=10000 --multi-input=1  --split-input=1 --regex_num_from_file=1000 --regex_group_number=100     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-syncthreads-or=true
+```
+
+----- Timing Data -----
+  group   exe   app       name  exec_num      duration  avg_duration  input_size     throughput       count   ref_count  check
+0  None  None  None  transpose         8      5.957263      0.744658   95.367432  131142.439391         NaN         NaN    NaN
+1  None  None  None  run_regex         8  10730.152836   1341.269104   95.367432      72.808842  39909989.0  11559997.0  False
+
+
+```
+LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_10MB.input     --input-size=10000 --repeat-input=10000 --multi-input=1  --split-input=1 --regex_num_from_file=1000 --regex_group_number=100     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-syncthreads-or=true --balance_regex_groups=k-means
+
+  group   exe   app       name  exec_num      duration  avg_duration  input_size     throughput       count   ref_count  check
+0  None  None  None  transpose         8      5.785036      0.723129   95.367432  135046.696568         NaN         NaN    NaN
+1  None  None  None  run_regex         8  11874.605379   1484.325672   95.367432      65.791660  24779992.0  11559997.0  False
 ```

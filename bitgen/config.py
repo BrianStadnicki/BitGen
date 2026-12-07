@@ -9,7 +9,7 @@ class Config(TypedDict):
     regex_num: int
     regex_group_number: int
     regex_group_serial: int 
-    balance_regex_groups: int
+    balance_regex_groups: str
 
     # Input config
     input_size: int
@@ -35,6 +35,7 @@ class Config(TypedDict):
     parallel_compile_cuda_lto: int
     backend: str
     pass_zbs_syncthreads_or: bool
+    
 
     # Backend config: CUDA
     block_size: tuple[int, int, int]
@@ -66,7 +67,7 @@ GLOBAL_CONFIG: Config = {
     "regex_num": 0,
     "regex_group_number": 0,
     "regex_group_serial": 0, 
-    "balance_regex_groups": 0,
+    "balance_regex_groups": "",
 
     # Input config
     "input_size": 0,
