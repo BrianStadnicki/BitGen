@@ -36,7 +36,7 @@ class BsInstType(Enum):
 
 
 class BsInst:
-    def __init__(self, inst_type: BsInstType, operands: tuple[int] | tuple[int | list[int], int] | tuple["BsBlock", "BsBlock | None"] | tuple[list["BsInst"]] | tuple["BsInst"] | tuple[None] | tuple[str, str] | tuple[int, str] | tuple[str] | tuple[int | str | list[int]], ret: int | list[int]) -> None:
+    def __init__(self, inst_type: BsInstType, operands: tuple[int, ...] | tuple[int, int] | tuple[int | tuple[int, ...], int] | tuple["BsBlock", "BsBlock | None"] | tuple[list["BsInst"]] | tuple["BsInst"] | tuple[None] | tuple[str, str] | tuple[int, str] | tuple[str] | tuple[int | str | tuple[int, ...]], ret: int | tuple[int, ...]) -> None:
         self.type = inst_type
         self.operands = operands
         self.ret = ret
@@ -46,7 +46,7 @@ class BsInst:
         self.n_operand = 0
         self.stream_index = ""
 
-    def get_var_name(self, var_map: dict[int | str | list[int], str], operand: int | str | list[int]) -> str | int | list[int]:
+    def get_var_name(self, var_map: dict[int | str | tuple[int, ...], str], operand: int | str | tuple[int, ...]) -> str | int | tuple[int, ...]:
         operandname = var_map[operand] if operand in var_map else operand
         if operandname == "output.matches":
             return "bs_result"
@@ -57,7 +57,7 @@ class BsInst:
             raise NotImplementedError("1 should be replaced by create_ones")
         return operandname
 
-    def get_var_name_cuda(self, var_map: dict[int | str | list[int], str] | None, operand: int | str | list[int]) -> int | str | list[int]:
+    def get_var_name_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, operand: int | str | tuple[int, ...]) -> int | str | tuple[int, ...]:
         if var_map is None:
             return operand
         operandname = var_map[operand] if operand in var_map else operand
@@ -75,7 +75,7 @@ class BsInst:
             return "0xFFFFFFFF"
         return operandname
 
-    def update_var_define_map(self, ret: int | list[int], var_define_map: dict[int | str | list[int], int]) -> bool:
+    def update_var_define_map(self, ret: int | tuple[int, ...], var_define_map: dict[int | str | tuple[int, ...], int]) -> bool:
         if ret in var_define_map:
             var_define_map[ret] += 1
             self.ret_type = ""
@@ -85,7 +85,7 @@ class BsInst:
             self.ret_type = "uint32_t "
             return True
 
-    def lower_to_cuda(self, var_map: dict[int | str | list[int], str] | None, indent: str = "", var_define_map: dict[int | str | list[int], int] | None = None) -> str:
+    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:
         if var_define_map is not None:
             self.update_var_define_map(self.ret, var_define_map)
         return ""
@@ -99,13 +99,13 @@ class BsInst:
     def deepcopy(self):
         return copy.deepcopy(self)
 
-    def lower_to_bitstream(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         return ""
 
-    def lower_to_python(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         return ""
 
-    def lower_to_torch(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         return ""
 
 

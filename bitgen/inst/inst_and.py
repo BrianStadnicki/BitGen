@@ -11,7 +11,7 @@ class BsAnd(BsInst):
         self.operand2 = operands[1]
         self.ret = ret
 
-    def lower_to_bitstream(self, var_map: dict[int | str | list[int], str], indent: str = ""):
+    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.get_var_name(var_map, self.operand2)
@@ -19,7 +19,7 @@ class BsAnd(BsInst):
         code = f"{indent}{ret} = {operation}({operand1}, {operand2})"
         return code
 
-    def lower_to_python(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.get_var_name(var_map, self.operand2)
@@ -27,7 +27,7 @@ class BsAnd(BsInst):
         code = f"{indent}{ret} = {operation}({operand1}, {operand2})"
         return code
 
-    def lower_to_torch(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.get_var_name(var_map, self.operand2)
@@ -40,7 +40,7 @@ class BsAnd(BsInst):
     def get_torch_module(self) -> Literal['BSAnd']:
         return "BSAnd"
 
-    def lower_to_cuda(self, var_map: dict[int | str | list[int], str] | None, indent: str = "", var_define_map:  dict[int | str | list[int],int] | None = None) -> str:
+    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...],int] | None = None) -> str:
         super().lower_to_cuda(var_map, indent, var_define_map)
         ret = self.get_var_name_cuda(var_map, self.ret)
         operand1 = self.get_var_name_cuda(var_map, self.operand1)

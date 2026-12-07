@@ -4,14 +4,14 @@ from itertools import chain
 
 class BsBlock(BsInst):
 
-    def __init__(self, operands: tuple[list[BsInst]], ret: int | list[int] = 0, name: str = ""):
-        super().__init__(BsInstType.BLOCK, operands, ret)
+    def __init__(self, operands: tuple[list[BsInst]], ret: int | tuple[int, ...] = 0, name: str = ""):
+        super().__init__(BsInstType.BLOCK, operands, ret) # type: ignore
         self.n_operand = 1
         self.name = str(name)
         self.body = operands[0]
         self.ret = ret
 
-    def lower_to_bitstream(self, var_map: dict[int | str | list[int], str], indent: str = ""):
+    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
         codes: list[str] = []
         codes.append(f"{indent}{{")
         body_insts = list(chain(self.body))
@@ -21,7 +21,7 @@ class BsBlock(BsInst):
         code = "\n".join(codes)
         return code
 
-    def lower_to_python(self, var_map: dict[int | str | list[int], str], indent: str = ""):
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
         codes: list[str] = []
         body_insts = list(chain(self.body))
         indent += "    "
@@ -32,7 +32,7 @@ class BsBlock(BsInst):
         code = "\n".join(codes)
         return code
     
-    def lower_to_torch(self, var_map: dict[int | str | list[int], str], indent: str = ""):
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
         codes: list[str] = []
         body_insts = list(chain(self.body))
         indent += "    "
@@ -46,7 +46,7 @@ class BsBlock(BsInst):
     def get_torch_module(self) -> str:
         return "BSBlock"
 
-    def lower_to_cuda(self, var_map: dict[int | str | list[int], str] | None, indent: str = "", var_define_map: dict[int | str | list[int], int] | None = None) -> str:
+    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:
         assert var_define_map is not None
         var_define_map_bk = var_define_map.copy()
         # super().lower_to_cuda(var_map, indent, var_define_map)

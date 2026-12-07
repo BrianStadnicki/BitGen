@@ -203,7 +203,7 @@ class KMeans(BaseEstimator, ClusterMixin, TransformerMixin):
         """
         ...
     
-    def predict(self, X): # -> ndarray[tuple[int], _dtype]:
+    def predict(self, X): # -> ndarray[tuple[int, ...], _dtype]:
         """Predict the closest cluster each sample in X belongs to.
 
         In the vector quantization literature, `cluster_centers_` is called

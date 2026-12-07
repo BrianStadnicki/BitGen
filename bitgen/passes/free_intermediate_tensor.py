@@ -41,22 +41,22 @@ class free_intermediate_tensor_pass:
 
         # Add operands to use
         operands = inst.operands
-        if isinstance(operands, list):
-            for op in operands:
+        if isinstance(operands[0], tuple):
+            for op in operands[0]:
                 self.use_var(op, inst_id)
-        elif isinstance(operands, int):
-            self.use_var(operands, inst_id)
+        elif isinstance(operands[0], int):
+            self.use_var(operands[0], inst_id)
         return
 
     def add_to_define(self, inst: BsInst, inst_id: int):
         ret = inst.ret
-        if isinstance(ret, list):
+        if isinstance(ret, tuple):
             for r in ret:
                 self.define_var(r, inst_id)
         else:
             self.define_var(ret, inst_id)
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str]) -> tuple[list[BsInst], dict[int | str | list[int], str]]:
+    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
         self.var_none_id = len(var_name_map)
         var_name_map[self.var_none_id] = "None"
         new_insts = insts.copy()

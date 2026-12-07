@@ -143,9 +143,9 @@ class BitstreamParser:
             body_2_insts = self.parse_lines(codes[body_2_start:body_2_end])
             body_2_inst = BsBlock((body_2_insts,), body_1_insts[-1].ret)
         if body_2_inst:
-            if_rets = list(set([body_1_inst.ret, body_2_inst.ret]))  # unique ret list
+            if_rets = (body_1_inst.ret, body_2_inst.ret)  # unique ret list
         else:
-            if_rets = list(set([body_1_inst.ret]))  # unique ret list
+            if_rets = body_1_inst.ret  # unique ret list
         inst = BsIf((body_1_inst, body_2_inst), condition_id, if_rets)
         return body_2_end, inst
 

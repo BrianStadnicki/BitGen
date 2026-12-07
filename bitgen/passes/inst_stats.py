@@ -49,7 +49,7 @@ class inst_stats_pass:
                 elif inst.type == BsInstType.WHILE:
                     self.inst_stats(cast(BsWhile, inst).body.body, result)
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str]):
+    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]):
         insts_cpoy = insts.copy()
         result: dict[str, int] = {}
         self.inst_stats(insts_cpoy, result)

@@ -12,7 +12,7 @@ from ..tool import global_timer
 
 class CudaGenerator(Generator):
 
-    def __init__(self, insts_list: list[list[BsInst]], var_name_map_list: list[dict[int | str | list[int],str]], regex_list: list[str] | None =None):
+    def __init__(self, insts_list: list[list[BsInst]], var_name_map_list: list[dict[int | str | tuple[int, ...],str]], regex_list: list[str] | None =None):
         super().__init__(insts_list, var_name_map_list, regex_list)
         self.kernel_wrapper_file_handler = None
         self.kernel_file_handler: TextIOWrapper | None = None
@@ -30,7 +30,7 @@ class CudaGenerator(Generator):
     def __del__(self):
         self.close()
 
-    def get_var_by_name(self, var_name: str, var_name_map: dict[int | str | list[int], str]) -> int | str | list[int] | None:
+    def get_var_by_name(self, var_name: str, var_name_map: dict[int | str | tuple[int, ...], str]) -> int | str | tuple[int, ...] | None:
         for var in var_name_map:
             if var_name_map[var] == var_name:
                 return var
@@ -90,7 +90,7 @@ class CudaGenerator(Generator):
                 f"block_size = {cfg.GLOBAL_CONFIG['block_size']}\n"
             )
 
-    def low_insts(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str], var_define_map: dict[int | str | list[int], int] | None, indent: str, file_handler: TextIOWrapper):
+    def low_insts(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str], var_define_map: dict[int | str | tuple[int, ...], int] | None, indent: str, file_handler: TextIOWrapper):
         code_lines: list[str] = []
         for _, inst in enumerate(insts):
             inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
@@ -109,7 +109,7 @@ class CudaGenerator(Generator):
         self.add_lines(file_handler, code_lines)
 
     def lower_subgraph_scanthru(
-        self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str], var_define_map: dict[int | str | list[int], int] | None, output_var: None, indent: str, file_handler: TextIOWrapper
+        self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str], var_define_map: dict[int | str | tuple[int, ...], int] | None, output_var: None, indent: str, file_handler: TextIOWrapper
     ) -> None:
         inst_scanthru: BsScanThru | None = None
         for _, inst in enumerate(insts):
@@ -131,7 +131,7 @@ class CudaGenerator(Generator):
         )
 
     def lower_subgraph(
-        self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str], var_define_map: dict[int | str | list[int], int] | None, output_var: None, indent: str, file_handler: TextIOWrapper
+        self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str], var_define_map: dict[int | str | tuple[int, ...], int] | None, output_var: None, indent: str, file_handler: TextIOWrapper
     ) -> None:
         graph_break_type = cfg.GLOBAL_CONFIG["pass_graph_break"]
         indent2 = indent + "    "
@@ -208,7 +208,7 @@ class CudaGenerator(Generator):
         self.add_lines(file_handler, f"{indent}__syncthreads();")
 
     # tmp_stream_map : offset, [var_stream_id]
-    def reuse_tmp_stream(self, insts: list[BsInst], inst_id: int, var_name_map: dict[int | str | list[int], str], tmp_stream_map: dict[int | str, list[int]]):
+    def reuse_tmp_stream(self, insts: list[BsInst], inst_id: int, var_name_map: dict[int | str | tuple[int, ...], str], tmp_stream_map: dict[int | str, list[int]]):
         if inst_id == 0:
             return None
         check_reuse_stream = insts[inst_id].ret
@@ -273,7 +273,7 @@ class CudaGenerator(Generator):
         return None
 
     # Return the number of stream define insts
-    def lower_graph(self, insts: list[BsInst] | None, var_name_map: dict[int | str | list[int], str], var_define_map: dict[int | str | list[int], int], indent: str, file_handler: TextIOWrapper):
+    def lower_graph(self, insts: list[BsInst] | None, var_name_map: dict[int | str | tuple[int, ...], str], var_define_map: dict[int | str | tuple[int, ...], int], indent: str, file_handler: TextIOWrapper):
         if insts is None or len(insts) == 0:
             return
 
@@ -285,7 +285,7 @@ class CudaGenerator(Generator):
         # self.tmp_streams_num += 1
         # self.add_lines(file_handler, code_define_carry_stream)
         # self.add_lines(file_handler, code_define_add_stream)
-        tmp_stream_map: dict[int | list[int], list[int | list[int]]] = {} # tmp_stream_offset, [var_stream_id]
+        tmp_stream_map: dict[int | tuple[int, ...], list[int | tuple[int, ...]]] = {} # tmp_stream_offset, [var_stream_id]
         for _, inst in enumerate(insts):    
             if inst.type == BsInstType.STREAMDEFINE:
                 tmp_offset = None
@@ -360,7 +360,7 @@ class CudaGenerator(Generator):
                 + "]"
             )
             var_name_map = self.var_name_map_list[insts_id]
-            var_define_map: dict[int | str | list[int], int] = {}
+            var_define_map: dict[int | str | tuple[int, ...], int] = {}
             var_result_stream = self.get_var_by_name("bs_result_stream", var_name_map)
             # print("var_result_stream", var_result_stream)
             if var_result_stream is not None:

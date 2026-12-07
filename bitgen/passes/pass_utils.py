@@ -53,7 +53,7 @@ inst_name_map = {
 }
 
 
-def build_graph(insts: list[BsInst], var_name_map: dict[int | str | list[int], str]):# -> DiGraph:
+def build_graph(insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]):# -> DiGraph:
     G: nx.DiGraph[int] = nx.DiGraph()
 
     define_pos: dict[int, int] = {}  # var_id -> inst_id
@@ -62,7 +62,7 @@ def build_graph(insts: list[BsInst], var_name_map: dict[int | str | list[int], s
         # print(inst.lower_to_torch(var_name_map))
         if inst.type == BsInstType.STR:
             continue
-        if isinstance(inst.ret, list):
+        if isinstance(inst.ret, tuple):
             assert len(inst.ret) == 1
             define_pos[inst.ret[0]] = inst_id
         else:
@@ -121,7 +121,7 @@ def break_insts(insts: list[BsInst]) -> list[list[BsInst]]:
     return insts_break_group
 
 
-def add_new_var(var_name_map: dict[int | str | list[int], str], var_name: str) -> int | str | list[int]:
+def add_new_var(var_name_map: dict[int | str | tuple[int, ...], str], var_name: str) -> int | str | tuple[int, ...]:
     # Found existing var_id
     if var_name in var_name_map.values():
         for var_id, name in var_name_map.items():
@@ -133,7 +133,7 @@ def add_new_var(var_name_map: dict[int | str | list[int], str], var_name: str) -
     return new_var_id
 
 
-def get_var_by_name(var_name: str, var_name_map: dict[int | str | list[int], str]) -> int | str | list[int] | None:
+def get_var_by_name(var_name: str, var_name_map: dict[int | str | tuple[int, ...], str]) -> int | str | tuple[int, ...] | None:
     for var in var_name_map:
         if var_name_map[var] == var_name:
             return var

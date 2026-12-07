@@ -21,7 +21,7 @@ class short_circuit_pass:
         self.pass_name = "short_circuit"
         self.profile = profile
 
-    def get_and_chains(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str], G: "nx.DiGraph") -> list[list[int]]: # pyright: ignore[reportUnknownParameterType, reportMissingTypeArgument]
+    def get_and_chains(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str], G: "nx.DiGraph") -> list[list[int]]: # pyright: ignore[reportUnknownParameterType, reportMissingTypeArgument]
         and_chains: list[list[int]] = []
         roots = range(8)  # first 8 inst are basic streamload
         end_node = len(insts) - 1
@@ -89,7 +89,7 @@ class short_circuit_pass:
                 unique_and_chain.append(and_chains[a_id])
         return unique_and_chain
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str]):
+    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]):
         new_insts = insts.copy()
         insert_insts: dict[BsInst, int] = {}  # inst -> pos_id
         start_time = time.time()
@@ -171,7 +171,7 @@ class short_circuit_pass:
         and_chains = new_and_chains
 
         # Avoid jump over used variables
-        use_var_map: dict[int | BsBlock | list[BsInst] | BsInst | str | list[int] | None, list[int]] = {}  # var_id -> [used_inst_id]
+        use_var_map: dict[int | BsBlock | list[BsInst] | BsInst | str | tuple[int, ...] | None, list[int]] = {}  # var_id -> [used_inst_id]
         for inst_id, inst in enumerate(insts):
             if inst.type in [BsInstType.WHILE, BsInstType.STR]:
                 continue
@@ -332,7 +332,7 @@ class short_circuit_pass:
 
             # Define var to 0 outside the loop
             if len(inserted_node2) > 0 or len(inserted_node) > 0:
-                set_zero_var_id: list[int | list[int]] = []
+                set_zero_var_id: list[int | tuple[int, ...]] = []
                 zero_var_id = get_var_by_name("0", var_name_map)
                 if last_cc_adv_mem_store_inst_id:
                     body_1_insts = insts[

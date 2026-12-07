@@ -8,7 +8,7 @@ from .inst_block import BsBlock
 
 class BsIf(BsInst):
 
-    def __init__(self, operands: tuple[BsBlock, BsBlock | None], condition: str | int | list[int], ret: list[int] | list[int | list[int]] = []):
+    def __init__(self, operands: tuple[BsBlock, BsBlock | None], condition: str | int | tuple[int, ...], ret: tuple[int | tuple[int, ...]] = (-1,)):
         super().__init__(BsInstType.IF, operands, ret) # type: ignore
         self.n_operand = 1
         self.condition = condition
@@ -16,7 +16,7 @@ class BsIf(BsInst):
         self.body_2: BsBlock | None = operands[1]
         self.ret = ret  # The return variables come from 2 body_blocks
 
-    def lower_to_python(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         codes: list[str] = []
         # super().lower_to_cuda(var_map, indent, var_define_map)
         condition = self.get_var_name(var_map, self.condition)
@@ -28,7 +28,7 @@ class BsIf(BsInst):
         code = "\n".join(codes)
         return code
 
-    def lower_to_torch(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         codes: list[str] = []
         # super().lower_to_cuda(var_map, indent, var_define_map)
         condition = self.get_var_name(var_map, self.condition)
@@ -49,7 +49,7 @@ class BsIf(BsInst):
     def get_torch_module(self):
         return "BSIf"
 
-    def lower_to_cuda(self, var_map: dict[int | str | list[int], str] | None, indent: str = "", var_define_map: dict[int | str | list[int], int] | None = None) -> str:
+    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:
         codes: list[str] = []
 
         # super().lower_to_cuda(var_map, indent, var_define_map)

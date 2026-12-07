@@ -8,15 +8,15 @@ class BsGraphBreak(BsInst):
         self.ret = ret
         self.operation = "bs_graph_break"
 
-    def lower_to_bitstream(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         code = f"{indent}{self.operation}"
         return code
 
-    def lower_to_python(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         return ""
 
-    def lower_to_torch(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         return ""
 
-    def lower_to_cuda(self, var_map: dict[int | str | list[int], str] | None, indent: str = "", var_define_map: dict[int | str | list[int], int] | None = None) -> str:
+    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:
         return ""

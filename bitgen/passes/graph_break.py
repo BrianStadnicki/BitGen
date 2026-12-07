@@ -12,17 +12,17 @@ class graph_break_pass:
         self.pass_name = "graph_break"
         self.graph_break_type = graph_break_type
 
-    def check_insts_exsist(self, insert_insts: dict[BsInst, int], operand: int | str | BsInst | list[BsInst] | None, ret: int | list[int], subgraph_id: int):
+    def check_insts_exsist(self, insert_insts: dict[BsInst, int], operand: int | tuple[int, ...] | str | BsInst | list[BsInst] | None, ret: int | tuple[int, ...], subgraph_id: int):
         for inst, pos_id in insert_insts.items():
             if inst.operands[0] == operand and inst.ret == ret and pos_id == subgraph_id:
                 return True
         return False
 
-    def print_define_map(self, var_define_map: dict[int | str | list[int], int], var_name_map: dict[int | str | list[int],str]):
+    def print_define_map(self, var_define_map: dict[int | str | tuple[int, ...], int], var_name_map: dict[int | str | tuple[int, ...],str]):
         for var_id, inst_id in var_define_map.items():
             print(f"{var_name_map.get(var_id, var_id)} define at: {inst_id}")
 
-    def print_var_define_map_subgraphs(self, var_define_map_subgraphs: list[dict[int, int]], var_name_map: dict[int | str | list[int],str]):
+    def print_var_define_map_subgraphs(self, var_define_map_subgraphs: list[dict[int, int]], var_name_map: dict[int | str | tuple[int, ...],str]):
         for subgraph_id, var_define_map in enumerate(var_define_map_subgraphs):
             for var_id, inst_id in var_define_map.items():
                 print(
@@ -30,7 +30,7 @@ class graph_break_pass:
                 )
 
     def get_defines(
-        self, var_define_map_break_group: list[dict[int,int]], var_id: int, var_stream_id: int, var_name_map: dict[int | str | list[int],str]
+        self, var_define_map_break_group: list[dict[int | tuple[int, ...],int]], var_id: int, var_stream_id: int, var_name_map: dict[int | str | tuple[int, ...],str]
     ):
         inst_stream_stores: list[BsStreamStore] = []
         subgraph_ids: list[int] = []
@@ -46,7 +46,7 @@ class graph_break_pass:
             )
         return inst_stream_stores, subgraph_ids
 
-    def search_var_name(self, var_name_map: dict[int | str | list[int],str], var_name: str) -> int | str | list[int] | None:
+    def search_var_name(self, var_name_map: dict[int | str | tuple[int, ...],str], var_name: str) -> int | str | tuple[int, ...] | None:
         for var_id, name in var_name_map.items():
             if name == var_name:
                 return var_id
@@ -58,10 +58,10 @@ class graph_break_pass:
         insts_stream_store_inserts: dict[BsStreamStore, int],
         insts_stream_load_inserts: dict[BsStreamLoad, int],
         insts_stream_define_inserts: list[BsStreamDefine],
-        var_define_map_break_group: list[dict[int,int]],
+        var_define_map_break_group: list[dict[int | tuple[int, ...],int]],
         insts_break_id: int,
-        var_name_map: dict[int | str | list[int],str],
-        operand_id: int | BsBlock | list[BsInst] | BsInst | str | None,
+        var_name_map: dict[int | str | tuple[int, ...],str],
+        operand_id: int | tuple[int, ...] | BsBlock | list[BsInst] | BsInst | str | None,
         inst_id: int,
     ):
         if isinstance(operand_id, str):
@@ -131,9 +131,9 @@ class graph_break_pass:
         return None
 
     def add_var_define(
-        self, var_define_map_subgraphs: list[dict[int,int]], var_define_map_subgraph: dict[int,int], inst: BsInst, inst_id: int
+        self, var_define_map_subgraphs: list[dict[int | tuple[int, ...],int]], var_define_map_subgraph: dict[int | tuple[int, ...],int], inst: BsInst, inst_id: int
     ) -> int:
-        if isinstance(inst.ret, list) and len(inst.ret) == 1:
+        if isinstance(inst.ret, tuple) and len(inst.ret) == 1:
             ret = inst.ret[0]
         else:
             ret = inst.ret
@@ -189,7 +189,7 @@ class graph_break_pass:
             insts.append(inst_if)
         return insts
 
-    def run_in_while_loop(self, insts: list[BsInst], var_name_map: dict[int | str | list[int],str]) -> tuple[list[BsInst], dict[int | str | list[int], str]]:
+    def run_in_while_loop(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...],str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
         new_insts = insts.copy()
         insert_insts: dict[BsInst, int] = {}  # inst -> pos_id
 
@@ -215,9 +215,9 @@ class graph_break_pass:
         insts_subgraphs = break_insts(new_insts)
 
         # Generate var define map for each subgraph
-        var_define_map_subgraphs: list[dict[int, int]] = []
+        var_define_map_subgraphs: list[dict[int | tuple[int, ...], int]] = []
         for insts_subgraph_id, insts_subgraph in enumerate(insts_subgraphs):
-            var_define_map_subgraph: dict[int, int] = {}  # var_id -> inst_id
+            var_define_map_subgraph: dict[int | tuple[int, ...], int] = {}  # var_id -> inst_id
             for inst_id, inst in enumerate(insts_subgraph):
                 if inst.type == BsInstType.WHILE:
                     for inst_body_id, inst_body in enumerate(
@@ -380,7 +380,7 @@ class graph_break_pass:
         # print ("new_insts", new_insts)
         return new_insts, var_name_map
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | list[int],str]):
+    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...],str]):
         new_insts = insts.copy()
         insert_insts: dict[BsInst, int] = {}  # inst -> pos_id
 
@@ -428,9 +428,9 @@ class graph_break_pass:
         insts_subgraphs = break_insts(new_insts)
 
         # Generate var define map for each subgraph
-        var_define_map_subgraphs: list[dict[int, int]] = []
+        var_define_map_subgraphs: list[dict[int | tuple[int, ...], int]] = []
         for insts_subgraph_id, insts_subgraph in enumerate(insts_subgraphs):
-            var_define_map_subgraph: dict[int, int] = {}  # var_id -> inst_id
+            var_define_map_subgraph: dict[int | tuple[int, ...], int] = {}  # var_id -> inst_id
             for inst_id, inst in enumerate(insts_subgraph):
                 if inst.type == BsInstType.WHILE:
                     for inst_body_id, inst_body in enumerate(

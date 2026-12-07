@@ -12,14 +12,14 @@ from .. import config as cfg
 
 class BsWhile(BsInst):
 
-    def __init__(self, operands: tuple["BsBlock"], condition: int, ret: int | list[int] = 0, name: str = ""):
+    def __init__(self, operands: tuple["BsBlock"], condition: int, ret: int | tuple[int, ...] = 0, name: str = ""):
         ret = operands[0].body[-1].ret
         super().__init__(BsInstType.WHILE, operands, ret)
         self.condition = condition
         self.body = operands[0]
         self.cuda_swap_pointer: list[str] = []
 
-    def lower_to_bitstream(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         raise NotImplementedError("BsWhile operand1 not assigned")
         codes: list[str] = []
         operand1 = self.get_var_name(var_map, self.operand1)
@@ -31,7 +31,7 @@ class BsWhile(BsInst):
         code = "\n".join(codes)
         return code
 
-    def lower_to_python(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         # super().lower_to_cuda(var_map, indent, var_define_map)
         codes: list[str] = []
         condition = self.get_var_name(var_map, self.condition)
@@ -40,7 +40,7 @@ class BsWhile(BsInst):
         code = "\n".join(codes)
         return code
 
-    def lower_to_torch(self, var_map: dict[int | str | list[int], str], indent: str = "") -> str:
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         # super().lower_to_cuda(var_map, indent, var_define_map)
         codes: list[str] = []
         condition = self.get_var_name(var_map, self.condition)
@@ -52,7 +52,7 @@ class BsWhile(BsInst):
     def get_torch_module(self):
         return "BSWhile"
 
-    def lower_to_cuda(self, var_map: dict[int | str | list[int], str] | None, indent: str = "", var_define_map: dict[int | str | list[int], int] | None = None) -> str:
+    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:
         assert var_map != None
         assert var_define_map != None
         # super().lower_to_cuda(var_map, indent, var_define_map)
@@ -145,7 +145,7 @@ class BsWhile(BsInst):
     def __repr__(self):
         return self.__str__()
 
-    def add_new_var(self, var_name_map: dict[int | str | list[int], str], var_name: str) -> int | str | list[int]:
+    def add_new_var(self, var_name_map: dict[int | str | tuple[int, ...], str], var_name: str) -> int | str | tuple[int, ...]:
         # Found existing var_id
         if var_name in var_name_map.values():
             for var_id, name in var_name_map.items():
@@ -170,14 +170,14 @@ class BsWhile(BsInst):
             insts_break_group.append(insts_break)
         return insts_break_group
 
-    def get_var_by_name(self, var_name: str, var_name_map: dict[int | str | list[int], str]) -> int | str | list[int] | None:
+    def get_var_by_name(self, var_name: str, var_name_map: dict[int | str | tuple[int, ...], str]) -> int | str | tuple[int, ...] | None:
         for var in var_name_map:
             if var_name_map[var] == var_name:
                 return var
         return None
 
     def lower_subgraph_scanthru(
-        self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str], var_define_map: dict[int | str | list[int], int] | None, output_var: None, indent: str
+        self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str], var_define_map: dict[int | str | tuple[int, ...], int] | None, output_var: None, indent: str
     ) -> str:
         inst_scanthru: BsScanThru | None = None
         for _ , inst in enumerate(insts):

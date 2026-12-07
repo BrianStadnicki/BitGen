@@ -7,7 +7,7 @@ from .. import config as cfg
 
 class Generator:
 
-    def __init__(self, insts_list: list[list[BsInst]], var_name_map_list: list[dict[int | str | list[int],str]], regex_list: list[str] | None = None) -> None:
+    def __init__(self, insts_list: list[list[BsInst]], var_name_map_list: list[dict[int | str | tuple[int, ...],str]], regex_list: list[str] | None = None) -> None:
         assert len(insts_list) == len(var_name_map_list)
         if (regex_list is not None) and (not cfg.GLOBAL_CONFIG["use_cached_code"]):
             assert len(insts_list) == len(regex_list)

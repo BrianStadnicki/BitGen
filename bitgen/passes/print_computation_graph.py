@@ -12,7 +12,7 @@ class print_computation_graph_pass:
         self.pass_name = "print_computation_graph"
         self.save_path = save_path
 
-    def print_computation_graph(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str]):
+    def print_computation_graph(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]):
         G = build_graph(insts, var_name_map)
 
         node_labels = {}
@@ -20,7 +20,7 @@ class print_computation_graph_pass:
         for inst_id in nodes:
             inst: BsInst = G.nodes[inst_id]["inst"]
             # Highlight the CC output
-            if isinstance(inst.ret, list):
+            if isinstance(inst.ret, tuple):
                 assert len(inst.ret) == 1
                 ret_name = var_name_map[inst.ret[0]]
             else:
@@ -62,6 +62,6 @@ class print_computation_graph_pass:
             prog="dot",
         )
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str]) -> tuple[list[BsInst], dict[int | str | list[int], str]]:
+    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
         self.print_computation_graph(insts, var_name_map)
         return insts, var_name_map

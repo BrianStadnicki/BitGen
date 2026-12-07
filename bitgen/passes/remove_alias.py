@@ -7,10 +7,10 @@ from bitgen.inst import BsInstType, BsInst, BsAssign
 class remove_alias_pass:
     def __init__(self,):
         self.pass_name = "remove_alias"
-        self.define_pos: dict[int | list[int], int] = {} # var_id -> inst_id
-        self.alias: dict[int | list[int], int] = {} # alias -> defined_var_id
+        self.define_pos: dict[int | tuple[int, ...], int] = {} # var_id -> inst_id
+        self.alias: dict[int | tuple[int, ...], int] = {} # alias -> defined_var_id
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str]) -> tuple[list[BsInst], dict[int | str | list[int], str]]:
+    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
         new_insts: list[BsInst | None] = insts.copy() # pyright: ignore[reportAssignmentType]
         for inst_id, inst in enumerate(insts):
             # Update define postion

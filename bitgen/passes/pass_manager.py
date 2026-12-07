@@ -23,7 +23,7 @@ class PassManager:
         for pass_ in self.passes:
             print(pass_.pass_name)
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | list[int], str]) -> tuple[list[BsInst], dict[int | str | list[int], str]]:
+    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
         for pass_ in self.passes:
             MyLogger.debug(f"[Pass] Running pass {pass_.pass_name}")
             insts, var_name_map = pass_.run(insts, var_name_map) # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType, reportUnknownMemberType]

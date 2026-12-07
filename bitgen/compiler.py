@@ -31,14 +31,14 @@ class BitstreamCompiler:
         self.insts: list[list[BsInst]] = []
         self.paths_state = []
         self.paths_inst: list[list[BsInst]] = []
-        self.var_name_map: dict[int | str | list[int],str] = {}  # var_id -> var_name
+        self.var_name_map: dict[int | str | tuple[int, ...],str] = {}  # var_id -> var_name
         self.name_var_map: dict[str,int] = {}  # var_name -> var_id
         self.var_prefix_count: dict[str,int] = {}
 
         self.cc_stream: dict[int,int] = {}  # state_id -> cc_var_id
         self.cc_insts: list[BsInst] = []
 
-    def get_var_name_by_id(self, var_id: int | str | list[int]) -> str:
+    def get_var_name_by_id(self, var_id: int | str | tuple[int, ...]) -> str:
         return self.var_name_map[var_id]
 
     def get_var_id_by_name(self, var_name: str) -> int:
@@ -120,7 +120,7 @@ class BitstreamCompiler:
         marker_stream: int,
         state_path_to_state: list[int],  # Excluded state,
         insts_before: list[BsInst], 
-    ) -> tuple[list[BsInst], list[int], int | list[int]]:
+    ) -> tuple[list[BsInst], list[int], int | tuple[int, ...]]:
         print("~~~~~ state", state.id)
         print("~~~~~ state_path_to_state_excluded", state_path_to_state)
         insts: list[BsInst] = []
@@ -165,7 +165,7 @@ class BitstreamCompiler:
 
         block_body_insts: list[list[BsInst]] = []
         block_body_state_paths: list[list[int]] = []
-        block_body_result_marker_streams: list[int | list[int]] = []
+        block_body_result_marker_streams: list[int | tuple[int, ...]] = []
         state_path_from_state: list[int] = []  # include the state
         # One neignbor is stored in Block, and multiple neighbors's results are connected by or
         neighbor_not_in_loop: list[State] = []
@@ -201,7 +201,7 @@ class BitstreamCompiler:
             block_res_var = block_body_result_marker_streams[0]
             state_path_from_state = [state.id] + block_body_state_paths[0]
         else:
-            block_result_vars: list[int | list[int]] = []
+            block_result_vars: list[int | tuple[int, ...]] = []
             block_insts: list[BsInst] = []
             for idx, block_body_inst in enumerate(block_body_insts):
                 print(f"body_{idx}: {block_body_inst}")

@@ -11,18 +11,18 @@ from .. import config as cfg
 class cc_advance_pass:
     def __init__(self):
         self.pass_name = "cc_advance"
-        self.advance_count: dict[int | list[int], int] = {}  # var_id -> advance_count
-        self.advance_count_dyn: dict[int | list[int], int] = {}
+        self.advance_count: dict[int | tuple[int, ...], int] = {}  # var_id -> advance_count
+        self.advance_count_dyn: dict[int | tuple[int, ...], int] = {}
 
     # Each variable has an advance count.
     # The operation on two variables should have the same advance count.
     # Otherwise, we need to align the two variables.
-    def get_advance_count(self, var_id: int | list[int]) -> int:
+    def get_advance_count(self, var_id: int | tuple[int, ...]) -> int:
         if var_id not in self.advance_count:
             self.advance_count[var_id] = 0
         return self.advance_count[var_id]
 
-    def add_new_var(self, var_name_map: dict[int | str | list[int],str], var_name: str):
+    def add_new_var(self, var_name_map: dict[int | str | tuple[int, ...],str], var_name: str):
         new_var_id = len(var_name_map)
         var_name_map[new_var_id] = var_name
         return new_var_id
@@ -36,7 +36,7 @@ class cc_advance_pass:
         return max_adv
 
     def insert_cc_shared_memory_store(
-        self, adv_var_stored: list[int | str | list[int]], inst_id: int, insert_insts: dict[BsInst, int], var_name_map: dict[int | str | list[int],str], first_adv_pos: int
+        self, adv_var_stored: list[int | str | tuple[int, ...]], inst_id: int, insert_insts: dict[BsInst, int], var_name_map: dict[int | str | tuple[int, ...],str], first_adv_pos: int
     ):
         # Insert memory store for previous `cc_advance_max_num` advance inst at first_adv_pos.
         cc_advance_max_num = cfg.GLOBAL_CONFIG["pass_cc_advanced_max"]
@@ -61,12 +61,12 @@ class cc_advance_pass:
         new_sync_inst_str = BsStr(("__syncthreads();",))
         insert_insts[new_sync_inst_str] = first_adv_pos
 
-    def advance(self, insts: list[BsInst], var_name_map: dict[int | str | list[int],str]):
+    def advance(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...],str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
         new_insts = insts.copy()
         insert_insts: dict[BsInst, int] = {}  # inst -> pos_id
         first_adv_pos = -1
         accum_adv_num = 0
-        adv_var_stored:  list[int | str | list[int]] = []
+        adv_var_stored:  list[int | str | tuple[int, ...]] = []
         adv_inst_stored: list[tuple[BsInst, int]] = []
 
         for inst_id, inst in enumerate(insts):
@@ -400,7 +400,7 @@ class cc_advance_pass:
             insts_break_group.append(insts_break)
         return insts_break_group
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | list[int],str]) -> tuple[list[BsInst], dict[int | str | list[int], str]]:
+    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...],str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
         new_insts: list[BsInst] = []
         insts_subgraphs = self.break_insts(insts)
         if len(insts_subgraphs) != 1:

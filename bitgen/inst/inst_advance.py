@@ -12,21 +12,21 @@ class BsAdvance(BsInst):
         self.ret = ret
         self.shared_adv_mem_offset = f"0"
 
-    def lower_to_bitstream(self, var_map: dict[int | str | list[int], str], indent: str = ""):
+    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.operand2
         code = f"{indent}{ret} = {self.operation}({operand1}, {operand2})"
         return code
 
-    def lower_to_python(self, var_map: dict[int | str | list[int], str], indent: str = ""):
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.operand2
         code = f"{indent}{ret} = {self.operation}({operand1}, {operand2})"
         return code
 
-    def lower_to_torch(self, var_map: dict[int | str | list[int], str], indent: str = ""):
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.operand2
@@ -38,7 +38,7 @@ class BsAdvance(BsInst):
     def get_torch_module(self):
         return "BSAdvance"
 
-    def lower_to_cuda(self, var_map: dict[int | str | list[int], str] | None, indent: str = "", var_define_map:  dict[int | str | list[int],int] | None = None) -> str:
+    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...],int] | None = None) -> str:
         super().lower_to_cuda(var_map, indent, var_define_map)
         ret = self.get_var_name_cuda(var_map, self.ret)
         operand1 = self.get_var_name_cuda(var_map, self.operand1)
