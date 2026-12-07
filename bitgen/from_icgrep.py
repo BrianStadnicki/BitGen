@@ -1,3 +1,5 @@
+import json
+
 from .bitparser import BitstreamParser
 from .codegen import create_generator
 from .bitstream import Bitstream
@@ -451,6 +453,19 @@ def compile_regex_group_list(
     # for example: .cache_bitgen/bitgen_code_2021_0713_123456/code/kernels_1/kernel_0.py
     init_cached_path()
     init_cached_module_path()
+
+    os.makedirs(
+        os.path.join(os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"]),
+        exist_ok=True,
+    )
+    regex_file = os.path.join(
+        os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"], "regex_groups.json"
+    )
+    with open(regex_file, "w", encoding="utf-8") as f:
+        json.dump(regex_group_list, f, ensure_ascii=False, indent=4)
+
+    if cfg.GLOBAL_CONFIG["only_output_groupings"] == True:
+        return
 
     #  Compile regex group list
     pablo_paths = [None] * len(regex_group_list)

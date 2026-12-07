@@ -163,7 +163,7 @@ def balance_regex_groups(regex_list: list[str], regex_group_number: int) -> list
         vectoriser = TfidfVectorizer(analyzer=lambda features: features) # pyright: ignore[reportUnknownLambdaType]
         X: np.ndarray[np.float64] = vectoriser.fit_transform(regexes_features).toarray() # type: ignore
 
-        clf = KMeansConstrained(n_clusters=regex_group_number, size_min=math.floor(len(regex_list) / regex_group_number), size_max=math.ceil((len(regex_list) / regex_group_number) * 1.5), random_state=42)
+        clf = KMeansConstrained(n_clusters=regex_group_number, size_min=math.floor(len(regex_list) / regex_group_number), size_max=math.ceil(len(regex_list) / regex_group_number), random_state=42)
         labels = clf.fit_predict(X)
 
         regex_group_list = [[] for _ in range(regex_group_number)]
@@ -216,19 +216,6 @@ def run_bitgen_group_list(
 
     init_cached_path()
     init_cached_module_path()
-
-    os.makedirs(
-            os.path.join(os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"]),
-            exist_ok=True,
-    )
-    regex_file = os.path.join(
-        os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"], "regex_groups.json"
-    )
-    with open(regex_file, "w", encoding="utf-8") as f:
-        json.dump(regex_group_list, f, ensure_ascii=False, indent=4)
-
-    if cfg.GLOBAL_CONFIG["only_output_groupings"]:
-        return
     
     if cfg.GLOBAL_CONFIG["regex_group_serial"]:
         for regex_group_id, regex_group in enumerate(regex_group_list):
