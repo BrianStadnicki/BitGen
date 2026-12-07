@@ -133,8 +133,7 @@ class graph_break_pass:
     def add_var_define(
         self, var_define_map_subgraphs: list[dict[int,int]], var_define_map_subgraph: dict[int,int], inst: BsInst, inst_id: int
     ) -> int:
-        if isinstance(inst.ret, list):
-            assert len(inst.ret) == 1
+        if isinstance(inst.ret, list) and len(inst.ret) == 1:
             ret = inst.ret[0]
         else:
             ret = inst.ret
