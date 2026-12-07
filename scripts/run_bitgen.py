@@ -82,7 +82,14 @@ def extract_regex_features(pattern: str) -> set[str]:
     if not pattern.endswith("/"):
         pattern = pattern + "/"
 
-    pattern = pattern.replace("\\x3", "\\x03") # pyright: ignore[reportInvalidStringEscapeSequence]
+    pattern = pattern.replace("\\h", "\\\h") # pyright: ignore[reportInvalidStringEscapeSequence]
+    pattern = re.sub(r"\\x([A-Z0-9])[^A-Z0-9]", r"\\x0\1", pattern)
+    pattern = re.sub(r"\(\?([^:].*)\)", r"\(\?:\1\)", pattern)
+    matches: list[tuple[int, int]] = re.findall(r"\\x(\d{2})-\\x(\d{2})", pattern)
+    for match in matches:
+        if match[0] > match[1]:
+            pattern = pattern.replace(f"\\x{match[0]}-\\x{match[1]}", f"\\x{match[1]}-\\x{match[0]}")
+
     
     try:
         parsed: re._parser.SubPattern = re._parser.parse(pattern) # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
@@ -103,7 +110,7 @@ def extract_regex_features(pattern: str) -> set[str]:
                 features.add("".join(current_literals))
                 current_literals = []
 
-            if op == re._parser.SUBPATTERN:
+            if op == re._parser.SUBPATTERN: # type: ignore
                 # av is (group_id, add_flags, del_flags, subpattern)
                 group_id, _, _, sub_nodes = av # type: ignore
                 # kind = "CAP_GROUP" if group_id else "NONCAP_GROUP"
