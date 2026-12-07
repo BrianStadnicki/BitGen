@@ -239,14 +239,31 @@ LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/data
 
 ----- Timing Data -----
   group   exe   app       name  exec_num      duration  avg_duration  input_size     throughput       count   ref_count  check
-0  None  None  None  transpose         8      5.957263      0.744658   95.367432  131142.439391         NaN         NaN    NaN
-1  None  None  None  run_regex         8  10730.152836   1341.269104   95.367432      72.808842  39909989.0  11559997.0  False
+0  None  None  None  transpose         8     4.909874      0.613734   95.367432  159118.136237         NaN         NaN    NaN
+1  None  None  None  run_regex         8  9934.977995   1241.872249   95.367432      78.636309  39909989.0  11559997.0  False
 
 
 ```
 LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_10MB.input     --input-size=10000 --repeat-input=10000 --multi-input=1  --split-input=1 --regex_num_from_file=1000 --regex_group_number=100     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-syncthreads-or=true --balance_regex_groups=k-means
 
   group   exe   app       name  exec_num      duration  avg_duration  input_size     throughput       count   ref_count  check
-0  None  None  None  transpose         8      5.785036      0.723129   95.367432  135046.696568         NaN         NaN    NaN
-1  None  None  None  run_regex         8  11874.605379   1484.325672   95.367432      65.791660  24779992.0  11559997.0  False
+0  None  None  None  transpose         8      4.751886      0.593986   95.367432  164408.405423         NaN         NaN    NaN
+1  None  None  None  run_regex         8  10296.446542   1287.055818   95.367432      75.875691  29139991.0  11559997.0  False
+```
+
+change regex group number:
+
+```
+python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_10MB.input     --input-size=10000 --repeat-input=10000 --multi-input=1  --split-input=1 --regex_num_from_file=1000 --regex_group_number=300     --parallel_compile_parabix=
+1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start
+=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-syncthreads-or=true
+
+  group   exe   app       name  exec_num     duration  avg_duration  input_size     throughput
+0  None  None  None  transpose         8     4.746901      0.593363   95.367432  164581.060370
+1  None  None  None  run_regex         8  8769.493435   1096.186679   95.367432      89.087244
+```
+
+```
+ python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_10MB.input     --input-size=10000 --repeat-input=10000 --multi-input=1  --split-input=1 --regex_num_from_file=1000 --regex_group_number=300 --balance_regex_groups=k-means
+
 ```
