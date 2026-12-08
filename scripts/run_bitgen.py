@@ -598,6 +598,13 @@ def main():
         type=int,
         help="Number of threads per block.",
     )
+
+    args_parser.add_argument(
+        "--cuda_register_usage_level",
+        default=False,
+        type=bool,
+        help="Enable more aggressive register usage optimisations"
+    )
     
     
 

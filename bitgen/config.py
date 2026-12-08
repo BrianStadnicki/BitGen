@@ -42,6 +42,7 @@ class Config(TypedDict):
     block_size: tuple[int, int, int]
     cuda_register_num: int
     grid_size: tuple[int, int, int]
+    cuda_register_usage_level: bool
 
     # Backend config: Torch
     torch_compile: int
@@ -100,6 +101,7 @@ GLOBAL_CONFIG: Config = {
     "block_size": (0, 0, 0),
     "cuda_register_num": 0,
     "grid_size": (0, 0, 0),
+    "cuda_register_usage_level": False,
 
     # Backend config: Torch
     "torch_compile": 0,

@@ -209,6 +209,8 @@ class CUDA_Kernel:
             output_type = "cubin"
         register_num = cfg.GLOBAL_CONFIG["cuda_register_num"]
         cmd_template = f"nvcc -std=c++17 -O3 -use_fast_math --ptxas-options=-v -Xptxas -O3 -rdc=true -{output_type} -arch={compute_capability}"  # --ptxas-options=--register-usage-level=10
+        if cfg.GLOBAL_CONFIG["cuda_register_usage_level"]:
+            cmd_template += "-Xptxas=register-usage-level=10"
         if not use_lto:
             cmd_template += f" --maxrregcount={register_num}"
         for i, code_path in enumerate(code_path):

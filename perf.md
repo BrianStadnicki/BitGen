@@ -291,3 +291,164 @@ python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZ
 0  None  None  None  transpose         8   0.116082      0.014510    0.953674  67301.563992       NaN        NaN    NaN
 1  None  None  None  run_regex         8  44.847304      5.605913    0.953674    174.202222  675900.0   675700.0  False
 ```
+
+# Regex grouping prob don't matter too much
+# Profiling more?
+```
+ncu --kernel-name "KernelGenerated" --launch-skip 5 --launch-count 1 python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Snort/regex/snort.1chip.fix.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets/ANMLZoo/Snort/inputs/snort_10MB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 0     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-syncthreads-or=true
+
+----- Timing Data -----
+  group   exe   app       name  exec_num     duration  avg_duration  input_size    throughput     count  ref_count  check
+0  None  None  None  transpose         8     0.328361      0.041045    0.953674  23792.411203       NaN        NaN    NaN
+1  None  None  None  run_regex         8  1103.304513    137.913064    0.953674      7.081001  464100.0   463900.0  False
+Total count: 464100.0
+Total count ref: 463900.0
+True count: 0
+False count: 1
+
+-----------------------
+
+Data saved to /BitGen/raw_results/ac/20261207-225126.csv
+Empty DataFrame
+Columns: [inst, count]
+Index: []
+==PROF== Disconnected from process 136895
+[136895] python3.13@127.0.0.1
+  KernelGenerated (200, 1, 1)x(512, 1, 1), Context 1, Stream 13, Device 0, CC 12.0
+    Section: GPU Speed Of Light Throughput
+    ----------------------- ----------- ------------
+    Metric Name             Metric Unit Metric Value
+    ----------------------- ----------- ------------
+    DRAM Frequency                  Ghz        11.99
+    SM Frequency                    Ghz         1.56
+    Elapsed Cycles                cycle     14009179
+    Memory Throughput                 %        42.96
+    DRAM Throughput                   %         2.83
+    Duration                         ms         8.99
+    L1/TEX Cache Throughput           %        45.37
+    L2 Cache Throughput               %         7.85
+    SM Active Cycles              cycle  13250866.73
+    Compute (SM) Throughput           %        42.96
+    ----------------------- ----------- ------------
+
+    OPT   This workload exhibits low compute throughput and memory bandwidth utilization relative to the peak           
+          performance of this device. Achieved compute throughput and/or memory bandwidth below 60.0% of peak           
+          typically indicate latency issues. Look at Scheduler Statistics and Warp State Statistics for potential       
+          reasons.                                                                                                      
+
+    Section: Launch Statistics
+    -------------------------------- --------------- ---------------
+    Metric Name                          Metric Unit    Metric Value
+    -------------------------------- --------------- ---------------
+    Block Size                                                   512
+    Cluster Scheduling Policy                           PolicySpread
+    Cluster Size                                                   0
+    Function Cache Configuration                     CachePreferNone
+    Grid Size                                                    200
+    Preferred Cluster Size                                         0
+    Registers Per Thread             register/thread             128
+    Shared Memory Configuration Size           Kbyte           32.77
+    Driver Shared Memory Per Block       Kbyte/block            1.02
+    Dynamic Shared Memory Per Block       byte/block               0
+    Static Shared Memory Per Block       Kbyte/block           19.23
+    # SMs                                         SM              26
+    Stack Size                                                  1024
+    Threads                                   thread          102400
+    # TPCs                                                        13
+    Enabled TPC IDs                                              all
+    Uses Green Context                                             0
+    Waves Per SM                                                7.69
+    -------------------------------- --------------- ---------------
+
+    Section: Occupancy
+    ------------------------------- ----------- ------------
+    Metric Name                     Metric Unit Metric Value
+    ------------------------------- ----------- ------------
+    Max Active Clusters                 cluster            0
+    Max Cluster Size                      block            8
+    Overall GPU Occupancy                     %            0
+    Cluster Occupancy                         %            0
+    Block Limit Barriers                  block           24
+    Block Limit SM                        block           24
+    Block Limit Registers                 block            1
+    Block Limit Shared Mem                block            1
+    Block Limit Warps                     block            3
+    Theoretical Active Warps per SM        warp           16
+    Theoretical Occupancy                     %        33.33
+    Achieved Occupancy                        %        33.33
+    Achieved Active Warps Per SM           warp        16.00
+    ------------------------------- ----------- ------------
+
+    OPT   Est. Local Speedup: 66.67%                                                                                    
+          The 4.00 theoretical warps per scheduler this kernel can issue according to its occupancy are below the       
+          hardware maximum of 12. This kernel's theoretical occupancy (33.3%) is limited by the number of required      
+          registers, and the required amount of shared memory.                                                          
+
+    Section: GPU and Memory Workload Distribution
+    -------------------------- ----------- ------------
+    Metric Name                Metric Unit Metric Value
+    -------------------------- ----------- ------------
+    Average DRAM Active Cycles       cycle      3052528
+    Total DRAM Elapsed Cycles        cycle    430960640
+    Average L1 Active Cycles         cycle  13250866.73
+    Total L1 Elapsed Cycles          cycle    363859354
+    Average L2 Active Cycles         cycle   8697856.81
+    Total L2 Elapsed Cycles          cycle    218873456
+    Average SM Active Cycles         cycle  13250866.73
+    Total SM Elapsed Cycles          cycle    363859354
+    Average SMSP Active Cycles       cycle  13250648.36
+    Total SMSP Elapsed Cycles        cycle   1455437416
+    -------------------------- ----------- ------------
+
+    OPT   Est. Speedup: 5.163%                                                                                          
+          One or more SMs have a much higher number of active cycles than the average number of active cycles.          
+          Additionally, other SMs have a much lower number of active cycles than the average number of active cycles.   
+          Maximum instance value is 5.45% above the average, while the minimum instance value is 7.39% below the        
+          average.                                                                                                      
+    ----- --------------------------------------------------------------------------------------------------------------
+    OPT   Est. Speedup: 5.163%                                                                                          
+          One or more SMSPs have a much higher number of active cycles than the average number of active cycles.        
+          Additionally, other SMSPs have a much lower number of active cycles than the average number of active         
+          cycles. Maximum instance value is 5.45% above the average, while the minimum instance value is 7.39% below    
+          the average.                                                                                                  
+    ----- --------------------------------------------------------------------------------------------------------------
+    OPT   Est. Speedup: 5.163%                                                                                          
+          One or more L1 Slices have a much higher number of active cycles than the average number of active cycles.    
+          Additionally, other L1 Slices have a much lower number of active cycles than the average number of active     
+          cycles. Maximum instance value is 5.45% above the average, while the minimum instance value is 7.39% below    
+          the average.      
+```
+
+```
+ncu --kernel-name "KernelGenerated" --launch-skip 5 --launch-count 1 -o profilebrill1  python /BitGen/scripts/run_bitgen.py -f=/BitGen/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=/BitGen/datasets/ANMLZoo/Brill/inputs/brill_1MB.input --input-size=1000000 --repeat-input=1 --multi-input=1 --split-input=1 --regex_num_from_file=-1 --regex_group_number=100 --parallel_compile_parabix=1 --parallel_compile_cuda_lto=0 --warmup_iters=8 --exec_iters=8 --backend=cuda --parallel_compile_cuda=1 --regex_group_number=512 --cuda-register-num=64 --cuda_block_size=256 --pass-cc-advanced=1 --pass-cc-advanced-max=16 --pass-short-circuit=1 --pass-short-circuit-interval=4 --pass-short-circuit-syncpoint=1 --pass-graph-break=-1 --pass-zbs-syncthreads-or=true
+
+
+```
+
+```
+ncu --kernel-name "KernelGenerated" --launch-skip 5 --set full --launch-count 1 -f -o profilebrill1  python /BitGen/scripts/run_bitgen.py -f=/BitGen/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=/BitGen/datasets/ANMLZoo/Brill/inputs/brill_1MB.input --input-size=1000000 --repeat-input=1 --multi-input=1 --split-input=1 --regex_num_from_file=-1 --regex_group_number=100 --parallel_compile_parabix=1 --parallel_compile_cuda_lto=0 --warmup_iters=8 --exec_iters=8 --backend=cuda --parallel_compile_cuda=1 --regex_group_number=512 --cuda-register-num=64 --cuda_block_size=256 --pass-cc-advanced=1 --pass-cc-advanced-max=16 --pass-short-circuit=1 --pass-short-circuit-interval=4 --pass-short-circuit-syncpoint=1 --pass-graph-break=-1 --pass-zbs-syncthreads-or=true
+
+----- Timing Data -----
+  group   exe   app       name  exec_num   duration  avg_duration  input_size    throughput
+0  None  None  None  transpose         8   0.307010      0.038376    0.953674  25447.054875
+1  None  None  None  run_regex         8  83.842903     10.480363    0.953674     93.180218
+```
+
+### improve occupency by reducing instructions, 8 theoretical warps out of 12, limited by required registers
+
+```
+ncu --kernel-name "KernelGenerated" --launch-skip 5 --set full --launch-count 1 -f -o profilebrill2  python /BitGen/scripts/run_bitgen.py -f=/BitGen/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=/BitGen/datasets/ANMLZoo/Brill/inputs/brill_1MB.input --input-size=1000000 --repeat-input=1 --multi-input=1 --split-input=1 --regex_num_from_file=-1 --regex_group_number=100 --parallel_compile_parabix=1 --parallel_compile_cuda_lto=0 --warmup_iters=8 --exec_iters=8 --backend=cuda --parallel_compile_cuda=1 --regex_group_number=512 --cuda-register-num=48 --cuda_block_size=256 --pass-cc-advanced=1 --pass-cc-advanced-max=16 --pass-short-circuit=1 --pass-short-circuit-interval=4 --pass-short-circuit-syncpoint=1 --pass-graph-break=-1 --pass-zbs-syncthreads-or=true
+
+----- Timing Data -----
+  group   exe   app       name  exec_num   duration  avg_duration  input_size    throughput
+0  None  None  None  transpose         8   0.325697      0.040712    0.953674  23987.017982
+1  None  None  None  run_regex         8  76.487330      9.560916    0.953674    102.141100
+```
+
+Improved but much more spillover
+
+Local Memory Spilling Requests	5,494,700
+
+```
+ncu --kernel-name "KernelGenerated" --launch-skip 5 --set full --launch-count 1 -f -o profilebrill3  python /BitGen/scripts/run_bitgen.py -f=/BitGen/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=/BitGen/datasets/ANMLZoo/Brill/inputs/brill_1MB.input --input-size=1000000 --repeat-input=1 --multi-input=1 --split-input=1 --regex_num_from_file=-1 --regex_group_number=100 --parallel_compile_parabix=1 --parallel_compile_cuda_lto=0 --warmup_iters=8 --exec_iters=8 --backend=cuda --parallel_compile_cuda=1 --regex_group_number=512 --cuda-register-num=48 --cuda_block_size=256 --pass-cc-advanced=1 --pass-cc-advanced-max=16 --pass-short-circuit=1 --pass-short-circuit-interval=4 --pass-short-circuit-syncpoint=1 --pass-graph-break=-1 --pass-zbs-syncthreads-or=true --cuda_register_usage_level=true
+```
