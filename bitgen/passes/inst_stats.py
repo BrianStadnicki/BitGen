@@ -1,34 +1,26 @@
-from typing import cast
-
-from bitgen.inst import BsInstType
-from bitgen.inst.inst import BsInst
-from bitgen.inst.inst_block import BsBlock
-from bitgen.inst.inst_block_while import BsWhile
-from bitgen.inst.inst_str import BsStr
-from bitgen.inst.inst_block_if import BsIf
-
+from ..inst import BsIf, BsInst, BsInstType, BsStr, BsWhile, VarNameMap
 from .pass_utils import inst_name_map
 from ..tool import global_timer
 
 
 class inst_stats_pass:
-    def __init__(self):
-        self.pass_name = "inst_stats"
+    def __init__(self) -> None:
+        self.pass_name: str = "inst_stats"
 
-    def inst_stats(self, insts: list[BsInst], result: dict[str, int]):
+    def inst_stats(self, insts: list[BsInst], result: dict[str, int]) -> None:
         result["inst"] = result.get("inst", 0) + len(insts)
         for inst in insts:
-            if inst.type == BsInstType.STR:
-                if "__syncthreads" in cast(BsStr, inst).str:
+            if isinstance(inst, BsStr):
+                if "__syncthreads" in inst.str:
                     result["sync"] = result.get("sync", 0) + 1
-                elif "advance_memory[" in cast(BsStr, inst).str:
+                elif "advance_memory[" in inst.str:
                     result["smem_store"] = result.get("smem_store", 0) + 1
-                elif "goto" in cast(BsStr, inst).str:
+                elif "goto" in inst.str:
                     result["goto"] = result.get("goto", 0) + 1
-                elif cast(BsStr, inst).str.startswith("LABEL") and cast(BsStr, inst).str.endswith(":"):
+                elif inst.str.startswith("LABEL") and inst.str.endswith(":"):
                     result["exit_label"] = result.get("exit_label", 0) + 1
                 else:
-                    raise Exception(f"Unknown STR instruction: {cast(BsStr, inst).str}")
+                    raise Exception(f"Unknown STR instruction: {inst.str}")
             elif inst.type == BsInstType.ADVANCE:
                 if "Right" in inst.operation:
                     result["advance_right"] = result.get("advance_right", 0) + 1
@@ -42,19 +34,21 @@ class inst_stats_pass:
                 result[inst_name_map[inst.type]] = (
                     result.get(inst_name_map[inst.type], 0) + 1
                 )
-                if inst.type == BsInstType.IF:
-                    self.inst_stats(cast(BsIf, inst).body_1.body, result)
-                    if cast(BsIf, inst).body_2 is not None:
-                        self.inst_stats(cast(BsBlock, cast(BsIf, inst).body_2).body, result)
-                elif inst.type == BsInstType.WHILE:
-                    self.inst_stats(cast(BsWhile, inst).body.body, result)
+                if isinstance(inst, BsIf):
+                    self.inst_stats(inst.body_1.body, result)
+                    if inst.body_2 is not None:
+                        self.inst_stats(inst.body_2.body, result)
+                elif isinstance(inst, BsWhile):
+                    self.inst_stats(inst.body.body, result)
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]):
-        insts_cpoy = insts.copy()
+    def run(
+        self, insts: list[BsInst], var_name_map: VarNameMap
+    ) -> tuple[list[BsInst], VarNameMap]:
+        insts_copy = insts.copy()
         result: dict[str, int] = {}
-        self.inst_stats(insts_cpoy, result)
-        if not hasattr(global_timer, "inst_result") or len(global_timer.inst_result) == 0:
-            global_timer.inst_result = result
+        self.inst_stats(insts_copy, result)
+        if len(global_timer.inst_result) == 0:
+            global_timer.inst_result = {k: v for k, v in result.items()}
         else:
             for key, value in result.items():
                 global_timer.inst_result[key] = (

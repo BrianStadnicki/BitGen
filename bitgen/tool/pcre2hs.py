@@ -1,10 +1,11 @@
 import argparse
 import os
 import random
-from colorama import Fore, Style
 from .command_tool import exe_command
 
-def select_regex(regexes, regex_num=-1, random_select=False):
+def select_regex(
+    regexes: list[str], regex_num: int = -1, random_select: bool = False
+) -> list[str]:
     if regex_num > 0:
         if random_select:
             print(
@@ -18,8 +19,8 @@ def select_regex(regexes, regex_num=-1, random_select=False):
     return regexes
 
 
-def read_pcre_from_pcre_file(pcre_file):
-    pcres = []
+def read_pcre_from_pcre_file(pcre_file: str) -> list[str]:
+    pcres: list[str] = []
     with open(pcre_file, "r") as f:
         lines = f.readlines()
         for line in lines:
@@ -29,7 +30,7 @@ def read_pcre_from_pcre_file(pcre_file):
     return pcres
 
 
-def pcre2hs(pcre, suffix=None):
+def pcre2hs(pcre: str | list[str], suffix: str | int | None = None) -> str:
     if suffix is not None:
         pcre_path = f"/tmp/pcre2anml_{suffix}.pcre"
     else:

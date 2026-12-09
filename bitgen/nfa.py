@@ -1,59 +1,75 @@
-from typing import Any, cast
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, cast
 import xml.etree.ElementTree as ET
 import numpy as np
-from scipy.sparse import coo_matrix
+from scipy.sparse import coo_matrix, csr_matrix
 import networkx as nx
 import re
 import sys
 from bitarray import bitarray
 
+if TYPE_CHECKING:
+    from .inst import BsInst
+
+
+def _item_count(item: tuple[str, int]) -> int:
+    return item[1]
+
+
 class State:
 
     def __init__(
-        self, name: str = "", id : int =-1, symbol_set: str = "", start: int = -1, report: list[ET.Element[str]]=[], loop_body: None = None
-    ):
-        self.name = name
-        self.id = id
-        self.symbol_set_expr = symbol_set
-        self.start = start  # 0="start-of-data", 1="all-input"
-        self.report: list[ET.Element[str]] = report
+        self,
+        name: str = "",
+        id: int = -1,
+        symbol_set: str = "",
+        start: int = -1,
+        report: list[ET.Element[str]] | None = None,
+        loop_body: None = None,
+    ) -> None:
+        self.name: str = name
+        self.id: int = id
+        self.symbol_set_expr: str = symbol_set
+        self.start: int = start  # 0="start-of-data", 1="all-input"
+        self.report: list[ET.Element[str]] = report if report is not None else []
         self.neighbors: list[State] | None = None
-        self.previous = []
-        self.insts = []
-        self.marker_stream = None
-        self.result_stream = None
+        self.previous: list[State] = []
+        self.insts: list[BsInst] = []
+        self.marker_stream: int | None = None
+        self.result_stream: int | None = None
 
-    def is_report(self):
+    def is_report(self) -> bool:
         return len(self.report) > 0
 
-    def match(self, symbol: str):
+    def match(self, symbol: str) -> bool:
         return bool(re.fullmatch(self.symbol_set_expr, symbol))
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"State(name={self.name}, id={self.id}, symbol_set_expr={self.symbol_set_expr}, start={self.start}, report={self.report})"
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"State(name={self.name}, id={self.id}, symbol_set={self.symbol_set_expr}, start={self.start}, report={self.report})"
 
 
 class NFA:
     def __init__(self, anml_path: str) -> None:
-        self.anml_path = anml_path
-        self.states: dict[int,State] = {}
-        self.state_name_map: dict[str,int] | None = None
-        self.state_num = 0
-        self.edge_num = 0
+        self.anml_path: str = anml_path
+        self.states: dict[int, State] = {}
+        self.state_name_map: dict[str, int] | None = None
+        self.state_num: int = 0
+        self.edge_num: int = 0
 
-        self.graph: nx.Graph | None = None # pyright: ignore[reportMissingTypeArgument]
-        self.graph_coo = None
-        self.graph_csr = None
+        self.graph: nx.DiGraph[int] | None = None
+        self.graph_coo: coo_matrix[np.int_] | None = None
+        self.graph_csr: csr_matrix[np.int_] | None = None
         self.symbol_set_map: dict[int, str] = {}
         self.start_active_map: dict[int, int] = {}
         self.always_active_map: dict[int, int] = {}
         self.report_map: dict[int, int] = {}
 
     def get_state_id(self, state_name: str) -> int:
-        if self.state_name_map == None:
+        if self.state_name_map is None:
             raise ValueError("Please load ANML file first.")
         if state_name not in self.state_name_map:
             self.state_name_map[state_name] = len(self.state_name_map)
@@ -64,66 +80,76 @@ class NFA:
             return 0
         elif start_string == "all-input":
             return 1
-        elif start_string == "none" or start_string == None:
+        elif start_string == "none" or start_string is None:
             return -1
         else:
             raise ValueError("Unknown start string: ", start_string)
 
-    def load_anml(self):
+    def load_anml(self) -> None:
         tree = ET.parse(self.anml_path)
-        network = cast(ET.Element[str], tree.getroot().find("automata-network"))
+        network = tree.getroot().find("automata-network")
+        assert network is not None
         self.state_num = len(list(network))
         shape = (self.state_num, self.state_num)
         row: list[int] = []  # from
         col: list[int] = []  # to
         self.state_name_map = {}
-        for state in network.iter("state-transition-element"):
-            state_name = cast(str, state.get("id"))
+        for state_elem in network.iter("state-transition-element"):
+            state_name = state_elem.get("id")
+            assert state_name is not None
             state_id = self.get_state_id(state_name)
-            symbol_set = cast(str, state.get("symbol-set"))
+            symbol_set = state_elem.get("symbol-set")
+            assert symbol_set is not None
             self.symbol_set_map[state_id] = symbol_set
-            start_string = state.get("start")  # "start-of-data", "all-input"
+            start_string = state_elem.get("start")  # "start-of-data", "all-input"
             start_int = self.start_string_to_int(start_string)
             if start_int == 0:
                 self.start_active_map[state_id] = 1
             elif start_int == 1:
                 self.always_active_map[state_id] = 1
-            reports = state.findall("report-on-match")
+            reports = state_elem.findall("report-on-match")
             assert len(reports) <= 1
             for _ in reports:
                 # report_code = report.get("reportcode")
                 self.report_map[state_id] = 1
 
-            neighbors = state.findall("activate-on-match")
+            neighbors = state_elem.findall("activate-on-match")
             for neighbor in neighbors:
                 neighbor_name = neighbor.get("element")
                 assert neighbor_name is not None
                 row.append(state_id)
                 col.append(self.get_state_id(neighbor_name))
-            state = State(state_name, state_id, symbol_set, start_int, reports)
-            self.states[state_id] = state
-        data = np.ones(len(row), dtype=int)
+            state_obj = State(state_name, state_id, symbol_set, start_int, reports)
+            self.states[state_id] = state_obj
+        data = np.ones(len(row), dtype=np.int_)
         self.edge_num = len(row)
-        self.graph_coo = coo_matrix((data, (row, col)), shape=shape) # type: ignore
-        self.graph_csr = self.graph_coo.tocsr()
-        self.graph = nx.from_scipy_sparse_array(self.graph_csr, create_using=nx.DiGraph) # pyright: ignore[reportUnknownMemberType]
+        row_arr = np.asarray(row, dtype=np.intp)
+        col_arr = np.asarray(col, dtype=np.intp)
+        graph_coo: coo_matrix[np.int_] = coo_matrix((data, (row_arr, col_arr)), shape=shape)
+        graph_csr: csr_matrix[np.int_] = graph_coo.tocsr()
+        self.graph_coo = graph_coo
+        self.graph_csr = graph_csr
+        self.graph = cast(
+            "nx.DiGraph[int]",
+            nx.from_scipy_sparse_array(graph_csr, create_using=nx.DiGraph),
+        )
 
     # Translate from Jack Wadden's VASim by chatgpt
-    def symbol_set_to_bitarray(self, symbol_set: str):
+    def symbol_set_to_bitarray(self, symbol_set: str) -> bitarray | None:
 
-        def set_range(b: bitarray, start: int, end: int, value: int):
+        def set_range(b: bitarray, start: int, end: int, value: int) -> None:
             for i in range(start, end + 1):
                 b[i] = value
 
         column = bitarray(256)
         if symbol_set == "*":
             column.setall(1)
-            return
+            return None
 
         if symbol_set == ".":
             column.setall(1)
             column[ord("\n")] = 0
-            return
+            return None
 
         escaped = False
         inverting = False
@@ -148,9 +174,9 @@ class NFA:
                 if escaped:
                     column[ord(c)] = value
                     if range_set:
-                        set_range(column, cast(int, range_start), ord(c), value)
+                        set_range(column, range_start, ord(c), value)
                         range_set = False
-                    last_char = c
+                    last_char = ord(c)
                     escaped = False
                 else:
                     last_char = OPEN_BRACKET
@@ -159,19 +185,19 @@ class NFA:
                 if escaped:
                     column[ord(c)] = value
                     if range_set:
-                        set_range(column, cast(int, range_start), ord(c), value)
+                        set_range(column, range_start, ord(c), value)
                         range_set = False
                     escaped = False
-                    last_char = c
+                    last_char = ord(c)
                 else:
                     bracket_sem -= 1
             elif c == "\\":
                 if escaped:
                     column[ord(c)] = value
                     if range_set:
-                        set_range(column, cast(int, range_start), ord(c), value)
+                        set_range(column, range_start, ord(c), value)
                         range_set = False
-                    last_char = c
+                    last_char = ord(c)
                     escaped = False
                 else:
                     escaped = True
@@ -190,7 +216,7 @@ class NFA:
                 actual_char = ord(char_map[c]) if escaped else ord(c)
                 column[actual_char] = value
                 if range_set:
-                    set_range(column, cast(int, range_start), actual_char, value)
+                    set_range(column, range_start, actual_char, value)
                     range_set = False
                 last_char = actual_char
                 escaped = False
@@ -198,10 +224,10 @@ class NFA:
                 if escaped or last_char == OPEN_BRACKET:
                     column[ord("-")] = value
                     if range_set:
-                        set_range(column, cast(int, range_start), ord("-"), value)
+                        set_range(column, range_start, ord("-"), value)
                         range_set = False
                     escaped = False
-                    last_char = "-"
+                    last_char = ord("-")
                 else:
                     range_set = True
                     range_start = last_char
@@ -226,7 +252,7 @@ class NFA:
                 number = int(hex_char, 16)
                 column[number] = value
                 if range_set:
-                    set_range(column, cast(int, range_start), number, value)
+                    set_range(column, range_start, number, value)
                     range_set = False
                 last_char = number
                 index += 2
@@ -236,7 +262,7 @@ class NFA:
                     escaped = False
                 column[ord(c)] = value
                 if range_set:
-                    set_range(column, cast(int, range_start), ord(c), value)
+                    set_range(column, range_start, ord(c), value)
                     range_set = False
                 last_char = ord(c)
             index += 1
@@ -251,21 +277,23 @@ class NFA:
 
         return column
 
-    def stats(self):
+    def stats(self) -> None:
+        assert self.graph is not None
+        graph: Any = self.graph
         print("State number: ", self.state_num)
         print("always-active state number: ", len(self.always_active_map))
         print("start state number: ", len(self.start_active_map))
         print("report state number: ", len(self.report_map))
         print("Edge number: ", self.edge_num)
-        connected_components = list(nx.weakly_connected_components(self.graph)) # pyright: ignore[reportArgumentType]
+        connected_components: list[set[int]] = list(nx.weakly_connected_components(graph))
         num_connected_components = len(connected_components)
         print("CC number: ", num_connected_components)
         print(" max CC size: ", max([len(cc) for cc in connected_components]))
         print(" avg CC size: ", np.mean([len(cc) for cc in connected_components]))
 
-        if isinstance(self.graph, nx.DiGraph): # pyright: ignore[reportUnknownMemberType]
-            in_degrees = [deg for _, deg in self.graph.in_degree()] # pyright: ignore[reportUnknownMemberType]
-            out_degrees = [deg for _, deg in self.graph.out_degree()] # pyright: ignore[reportUnknownMemberType]
+        if isinstance(self.graph, nx.DiGraph):
+            in_degrees: list[int] = [int(deg) for _, deg in graph.in_degree()]
+            out_degrees: list[int] = [int(deg) for _, deg in graph.out_degree()]
             avg_in_degree = sum(in_degrees) / self.state_num
             avg_out_degree = sum(out_degrees) / self.state_num
             max_in_degree = max(in_degrees)
@@ -276,8 +304,10 @@ class NFA:
             print("Max out-degree: ", max_out_degree)
 
             # Loop
-            print("Loop number: ", len(list(nx.simple_cycles(self.graph)))) # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-            print("self loop number: ", len(list(nx.nodes_with_selfloops(self.graph)))) # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType]
+            cycles_list: list[list[int]] = list(nx.simple_cycles(graph))
+            selfloop_nodes: list[int] = list(nx.nodes_with_selfloops(graph))
+            print("Loop number: ", len(cycles_list))
+            print("self loop number: ", len(selfloop_nodes))
 
             loop_symbol_set_type: dict[str, int] = {}
 
@@ -285,8 +315,7 @@ class NFA:
             select_condition = 254
             selected_degree = 0
             selected_degree_2 = 0
-            for node in nx.nodes_with_selfloops(self.graph): # type: ignore
-                node = cast(int, node)
+            for node in selfloop_nodes:
                 symbol_set = self.symbol_set_map[node]
                 if symbol_set in loop_symbol_set_type:
                     loop_symbol_set_type[symbol_set] += 1
@@ -295,19 +324,12 @@ class NFA:
                 symbol_set_bitarray = self.symbol_set_to_bitarray(symbol_set)
                 if symbol_set_bitarray and symbol_set_bitarray.count() > select_condition:
                     selected_self_loop_num += 1
-                    selected_degree += self.graph.out_degree(node) # pyright: ignore[reportUnknownMemberType]
-                    if self.graph.out_degree(node) == 2: # pyright: ignore[reportUnknownMemberType]
+                    node_out_degree: int = int(graph.out_degree(node))
+                    selected_degree += node_out_degree
+                    if node_out_degree == 2:
                         selected_degree_2 += 1
-                # print(
-                #     node,
-                #     self.always_active_map[node] if node in self.always_active_map else 0,
-                #     self.start_active_map[node] if node in self.start_active_map else 0,
-                #     self.report_map[node] if node in self.report_map else 0,
-                #     file=sys.stderr,
-                # )
-                # print(self.symbol_set_map[node], file=sys.stderr)
             loop_symbol_set_type = dict(
-                sorted(loop_symbol_set_type.items(), key=lambda item: item[1], reverse=True)
+                sorted(loop_symbol_set_type.items(), key=_item_count, reverse=True)
             )
             print(f"Selected self loop number (bit num > {select_condition}): {selected_self_loop_num}")
             print(
@@ -321,13 +343,9 @@ class NFA:
                 )
             print(f"Selected self loop degree 2: {selected_degree_2}")
 
-            # print(
-            #     "Loop symbol set type: ",
-            #     loop_symbol_set_type,
-            #     file=sys.stderr,
-            # )
             symbol_set_type: dict[str, int] = {}
-            for node in self.graph.nodes(): # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            all_nodes: list[int] = list(graph.nodes())
+            for node in all_nodes:
                 symbol_set = self.symbol_set_map[node]
                 if symbol_set in symbol_set_type:
                     symbol_set_type[symbol_set] += 1
@@ -335,35 +353,26 @@ class NFA:
                     symbol_set_type[symbol_set] = 1
             print(f"symbol_set_type length: {len(symbol_set_type)}")
             print(f"symbol_set_type sum: {sum(symbol_set_type.values())}")
-            # print("symbol_set_type: ", symbol_set_type, file=sys.stderr)
 
-            # for node in self.graph.nodes():
-            #     if self.graph.out_degree(node) == 0:
-            #         if node not in self.report_map:
-            #             print("report_map??? ", node, self.symbol_set_map[node], file=sys.stderr)
-
-            successors_set_dict = {}
+            successors_set_dict: dict[tuple[str, frozenset[int]], int] = {}
             sequence_node_num = 0
-            for node in self.graph.nodes(): # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-                node = cast(int, node)
-                successors_list = list(self.graph.successors(node)) # type: ignore
-                successors = self.graph.successors(node)
-                successors_set  = frozenset(successors)
+            for node in all_nodes:
+                successors_list: list[int] = list(graph.successors(node))
+                successors_set: frozenset[int] = frozenset(successors_list)
                 ss = (self.symbol_set_map[node], successors_set)
                 if ss in successors_set_dict:
                     successors_set_dict[ss] += 1
                 else:
                     successors_set_dict[ss] = 1
-                # print(successors_list, file=sys.stderr)
 
-                if ((node + 1) in successors_list):
+                if (node + 1) in successors_list:
                     sequence_node_num += 1
 
             print(f"successors_set_dict_length: {len(successors_set_dict)}")
-            print(f"successors_set_dict_percent: {len(successors_set_dict) / len(self.graph.nodes())}")
+            print(f"successors_set_dict_percent: {len(successors_set_dict) / len(all_nodes)}")
             print(f"sequence_node_num: {sequence_node_num}")
-            print(f"sequence_node_percent: {sequence_node_num / len(self.graph.nodes())}")
-            print(f"sequence_node_percent: {sequence_node_num / len(self.graph.nodes())}", file=sys.stderr)    
+            print(f"sequence_node_percent: {sequence_node_num / len(all_nodes)}")
+            print(f"sequence_node_percent: {sequence_node_num / len(all_nodes)}", file=sys.stderr)
 
     def get_always_active_states(self) -> list[State]:
         states: list[State] = []
@@ -379,9 +388,9 @@ class NFA:
 
     def get_neighbor_states(self, state: State) -> list[State]:
         states: list[State] = []
-        if self.graph_csr:
+        if self.graph_csr is not None:
             for neighbor_id in self.graph_csr[state.id].indices:
-                states.append(self.states[neighbor_id]) # pyright: ignore[reportArgumentType]
+                states.append(self.states[int(neighbor_id)])
         return states
 
     def init_neighbor_states(self) -> None:
@@ -394,18 +403,22 @@ class NFA:
 
     def visualize(self) -> None:
         import matplotlib.pyplot as plt
-        if (self.state_num > 32):
+        if self.state_num > 32:
             print("NFA state number > 32. Ignore NFA visualization.")
             return
 
-        pos = nx.spring_layout(self.graph) # pyright: ignore[reportArgumentType]
-        nx.draw(self.graph, pos, with_labels=True) # pyright: ignore[reportArgumentType]
+        assert self.graph is not None
+        graph: Any = self.graph
+        pos: Any = nx.spring_layout(graph)
+        nx.draw(graph, pos, with_labels=True)
         plt.savefig("graph.png")
 
-    def check_loop_overlapping(self):
+    def check_loop_overlapping(self) -> tuple[bool, list[int] | None, list[int] | None]:
         from itertools import combinations
-        cycles = list(nx.simple_cycles(self.graph)) # pyright: ignore[reportArgumentType]
-        for (cycle1, cycle2) in combinations(cycles, 2):
+        assert self.graph is not None
+        graph: Any = self.graph
+        cycles: list[list[int]] = list(nx.simple_cycles(graph))
+        for cycle1, cycle2 in combinations(cycles, 2):
             if set(cycle1) & set(cycle2):
                 print("Found overlapping loop")
                 print("cycle1", cycle1)

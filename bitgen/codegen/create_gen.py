@@ -1,9 +1,13 @@
+import builtins
+
 from .gen import Generator
 from .gen_python import PythonGenerator
 from .gen_cuda import CudaGenerator
 from .gen_torch import TorchGenerator
 
-def create_generator(type: str):
+
+def create_generator(type: str) -> builtins.type[Generator]:
+    Gen: builtins.type[Generator]
     if type == "bitstream":
         Gen = Generator
     elif type == "python":

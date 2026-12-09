@@ -1,11 +1,13 @@
+from typing import Literal
+
 from .inst import BsInst, BsInstType
 
 
 class BsNot(BsInst):
-    def __init__(self, operands: tuple[int, ...], ret: int = 0):
+    def __init__(self, operands: tuple[int, ...], ret: int = 0) -> None:
         super().__init__(BsInstType.NOT, operands, ret)
         self.n_operand = 1
-        self.operand1 = operands[0]
+        self.operand1: int = operands[0]
         self.ret = ret
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
@@ -30,7 +32,7 @@ class BsNot(BsInst):
             code += f" # {self.comment}"
         return code
     
-    def get_torch_module(self):
+    def get_torch_module(self) -> Literal["BSNot"]:
         return "BSNot"
 
     def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:

@@ -1,97 +1,99 @@
+from typing import Any
 import numpy as np
+from numpy.typing import NDArray
 import textwrap
 import torch
 import math
 
 from . import config as cfg
-from .cudabitgen import byte_stream_transpose # pyright: ignore[reportUnknownVariableType, reportMissingImports]
+from .cudabitgen import byte_stream_transpose
 from .tool import global_timer
 
 
-bs_debug = False
+bs_debug: bool = False
 
-def swap_endian(value: np.uint32):
+def swap_endian(value: np.uint32) -> np.uint32:
     # Ensure value is treated as 32-bit unsigned
-    value &= 0xFFFFFFFF
+    val = int(value) & 0xFFFFFFFF
 
     # Extract and shift each byte
-    byte0 = (value & 0x000000FF) << 24
-    byte1 = (value & 0x0000FF00) << 8
-    byte2 = (value & 0x00FF0000) >> 8
-    byte3 = (value & 0xFF000000) >> 24
+    byte0 = (val & 0x000000FF) << 24
+    byte1 = (val & 0x0000FF00) << 8
+    byte2 = (val & 0x00FF0000) >> 8
+    byte3 = (val & 0xFF000000) >> 24
 
     # Combine the shifted bytes
     swapped = byte0 | byte1 | byte2 | byte3
-    return swapped
+    return np.uint32(swapped)
 
 class Bitstream:
 
-    def __init__(self, data: np.ndarray | None = None):
+    def __init__(self, data: NDArray[Any] | None = None) -> None:
         if isinstance(data, np.ndarray):
             input_shape = list(data.shape)
-            if data.dtype != bool:
-                if data.dtype == np.uint32:
-                    for i in range(len(data)):
-                        data[i] = swap_endian(data[i])
-                    arr_bytes = data.view(np.uint8)
-                    bits = np.unpackbits(arr_bytes, bitorder="big")
-                    # bits_reshaped = bits.reshape(-1, 32)
-                    bits_bool = bits.astype(bool)
-                elif data.dtype == np.uint8:
-                    bits = np.unpackbits(data, bitorder="big")
-                    bits_bool = bits.astype(bool)
-                else:
-                    raise Exception(f"Invalid data type: {data.dtype}")
-            data = bits_bool.flatten() # pyright: ignore[reportPossiblyUnboundVariable]
+            if data.dtype == bool:
+                bits_bool: NDArray[np.bool_] = data.astype(bool)
+            elif data.dtype == np.uint32:
+                for i in range(len(data)):
+                    data[i] = swap_endian(data[i])
+                arr_bytes = data.view(np.uint8)
+                bits = np.unpackbits(arr_bytes, bitorder="big")
+                # bits_reshaped = bits.reshape(-1, 32)
+                bits_bool = bits.astype(bool)
+            elif data.dtype == np.uint8:
+                bits = np.unpackbits(data, bitorder="big")
+                bits_bool = bits.astype(bool)
+            else:
+                raise Exception(f"Invalid data type: {data.dtype}")
+            flat_data = bits_bool.flatten()
             input_shape[-1] = -1
-            data = data.reshape(input_shape)
+            reshaped_data = flat_data.reshape(input_shape)
         else:
             raise Exception("Invalid data type")
 
-        self.data: np.ndarray = data
+        self.data: NDArray[np.bool_] = reshaped_data
 
-    def set_bit(self, i, value):
+    def set_bit(self, i: int, value: bool) -> None:
         self.data[i] = value
 
-    def get_bit(self, i):
-        return self.data[i]
+    def get_bit(self, i: int) -> np.bool_:
+        return np.bool_(self.data[i])
 
-    def get_count(self):
-        return np.count_nonzero(self.data)
+    def get_count(self) -> int:
+        return int(np.count_nonzero(self.data))
 
-    def get_count_array(self):
+    def get_count_array(self) -> NDArray[np.intp]:
         assert self.data.ndim == 4
         non_zero_count = np.count_nonzero(self.data, axis=-1)
-        result = np.sum(non_zero_count, axis=(0, 1))
+        result: NDArray[np.intp] = np.sum(non_zero_count, axis=(0, 1))
         return result
 
-    def get_nonzero_positions(self):
+    def get_nonzero_positions(self) -> list[tuple[np.intp, ...]]:
         nonzero_indices = np.nonzero(self.data)
-        count = len(nonzero_indices[0])  # The number of nonzero elements
         positions = list(zip(*nonzero_indices))  # Combine indices into tuples
         return positions
 
-    def get_ones_pos(self):
-        return np.where(self.data == 1)[0]
+    def get_ones_pos(self) -> NDArray[np.intp]:
+        return np.flatnonzero(self.data == 1)
 
-    def is_zero(self):
-        return not np.any(self.data)
+    def is_zero(self) -> bool:
+        return not bool(np.any(self.data))
 
-    def save(self, filename):
-        s = self.__str__(size = len(self.data))
+    def save(self, filename: str) -> None:
+        s = self.to_string(size=len(self.data))
         with open(filename, 'w') as f:
             f.write(s)
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         if isinstance(other, self.__class__):
-            return np.array_equal(self.data, other.data)
+            return bool(np.array_equal(self.data, other.data))
         else:
             return False
 
-    def __ne__(self, other):
+    def __ne__(self, other: object) -> bool:
         return not self.__eq__(other)
 
-    def __str__(self, size=64):
+    def to_string(self, size: int = 64) -> str:
         data = self.data.flatten()
         binary_string = ''.join(str(int(b)) for b in data[:size])
         wrapped = textwrap.wrap(binary_string, 8)
@@ -99,21 +101,24 @@ class Bitstream:
         aligned = f"{formatted_binary: <10}"
         return f'{aligned}'
 
-    def __repr__(self):
+    def __str__(self) -> str:
+        return self.to_string()
+
+    def __repr__(self) -> str:
         return f'Bitstream(data=[{len(self.data)}])'
 
 
-def create_zeros(n):
+def create_zeros(n: int) -> Bitstream:
     bs = Bitstream(np.zeros(n, dtype=bool))
     return bs
 
-def create_ones(n):
+def create_ones(n: int) -> Bitstream:
     bs = Bitstream(np.ones(n, dtype=bool))
     return bs
 
 
 # Operation
-def bitwise_and(bs_1 : Bitstream, bs_2 : Bitstream):
+def bitwise_and(bs_1: Bitstream, bs_2: Bitstream) -> Bitstream:
     data = np.logical_and(bs_1.data, bs_2.data)
     if bs_debug:
         print(f'bitwise_and:')
@@ -122,7 +127,7 @@ def bitwise_and(bs_1 : Bitstream, bs_2 : Bitstream):
         __print_aligned('result:', Bitstream(data))
     return Bitstream(data)
 
-def bitwise_or(bs_1 : Bitstream, bs_2 : Bitstream):
+def bitwise_or(bs_1: Bitstream, bs_2: Bitstream) -> Bitstream:
     data = np.logical_or(bs_1.data, bs_2.data)
     if bs_debug:
         print(f'bitwise_or:')
@@ -131,7 +136,7 @@ def bitwise_or(bs_1 : Bitstream, bs_2 : Bitstream):
         __print_aligned('result:', Bitstream(data))
     return Bitstream(data)
 
-def bitwise_xor(bs_1 : Bitstream, bs_2 : Bitstream):
+def bitwise_xor(bs_1: Bitstream, bs_2: Bitstream) -> Bitstream:
     data = np.logical_xor(bs_1.data, bs_2.data)
     if bs_debug:
         print(f'bitwise_xor:')
@@ -140,7 +145,7 @@ def bitwise_xor(bs_1 : Bitstream, bs_2 : Bitstream):
         __print_aligned('result:', Bitstream(data))
     return Bitstream(data)
 
-def bitwise_not(bs : Bitstream):
+def bitwise_not(bs: Bitstream) -> Bitstream:
     data = np.logical_not(bs.data)
     if bs_debug:
         print(f'bitwise_not:')
@@ -148,7 +153,7 @@ def bitwise_not(bs : Bitstream):
         __print_aligned('result:', Bitstream(data))
     return Bitstream(data)
 
-def bitwise_shift_right(bs : Bitstream, n):
+def bitwise_shift_right(bs: Bitstream, n: int) -> Bitstream:
     data = np.roll(bs.data, n)
     data[:n] = 0
     if bs_debug:
@@ -158,7 +163,7 @@ def bitwise_shift_right(bs : Bitstream, n):
     return Bitstream(data)
 
 
-def __print_aligned(msg, bs):
+def __print_aligned(msg: str, bs: Bitstream) -> None:
     print(f'{msg:<8} {bs}')
 
 

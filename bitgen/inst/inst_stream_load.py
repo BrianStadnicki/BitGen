@@ -2,13 +2,10 @@ from .inst import BsInst, BsInstType
 
 
 class BsStreamLoad(BsInst):
-    def __init__(self, operands: tuple[int, ...], ret: int = 0):
-        super().__init__(BsInstType.STREAMLOAD, operands, ret) # type: ignore
+    def __init__(self, operands: tuple[int, ...], ret: int = 0) -> None:
+        super().__init__(BsInstType.STREAMLOAD, operands, ret)
         self.n_operand = 1
-        if operands:
-            self.operand1 = operands[0]
-        else:
-            self.operand1 = -1
+        self.operand1: int = operands[0] if operands else -1
         self.ret = ret
         self.operation = "bs_stream_load"
         self.stream_index = ""

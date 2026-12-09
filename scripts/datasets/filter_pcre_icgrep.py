@@ -3,15 +3,15 @@ import os
 from tqdm import tqdm
 
 from bitgen.tool import pcre2pablo
-from bitgen.tool.pcre2pablo import run_icgrep, run_icgrep_from_file
+from bitgen.tool.pcre2pablo import run_icgrep_from_file
 from bitgen.tool.pcre import read_regex_from_pcre_file
 
 
-def filter_pcre_icgrep(pcre_file_path, filtered_pcre_file_path):
+def filter_pcre_icgrep(pcre_file_path: str, filtered_pcre_file_path: str) -> None:
     regexes = read_regex_from_pcre_file(pcre_file_path)
     print("Total PCREs number: ", len(regexes))
     dummy_input = pcre2pablo.small_input
-    regexes_filtered = []
+    regexes_filtered: list[str] = []
     with open(filtered_pcre_file_path, "w") as f:
         for regex in tqdm(regexes):
             # regex = regex.strip()

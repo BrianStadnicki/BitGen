@@ -2,10 +2,10 @@ from .inst import BsInst, BsInstType
 
 
 class BsStreamDefine(BsInst):
-    def __init__(self, operands: tuple[int, ...], ret: int = 0):
-        super().__init__(BsInstType.STREAMDEFINE, operands, ret) # type: ignore
+    def __init__(self, operands: tuple[int, ...], ret: int = 0) -> None:
+        super().__init__(BsInstType.STREAMDEFINE, operands, ret)
         self.n_operand = 1
-        self.operand1 = operands[0]
+        self.operand1: int = operands[0]
         self.ret = ret
         self.operation = "bs_stream_define"
         self.stream_index = ""

@@ -1,37 +1,38 @@
-import sys
 import argparse
 import os
-import logging
-from colorama import Fore, Style
 
 from bitgen.tool.pcre2pablo import run_icgrep_from_file as run
 from bitgen.tool.pcre import pcre2file
 from bitgen.from_icgrep import (
     get_icgrep_count,
-    get_throughput,
     get_icgrep_time,
 )
 from bitgen.tool.timer import global_timer
 
 
 def run_regex_file(
-    regex_file, input_path, input_size, input_repeats=1, multi_input=1, regex_num=-1
-):
+    regex_file: str,
+    input_path: str,
+    input_size: int,
+    input_repeats: int = 1,
+    multi_input: int = 1,
+    regex_num: int = -1,
+) -> int:
     warmup_iters = 2
     exec_iters = 3
     rf_path = os.path.join("/tmp/", os.path.basename(regex_file) + ".regex")
     regex_file = pcre2file(
         regex_file, rf_path, regex_num=regex_num, random_select=False
     )
-    
+
     if "snort.1chip.fix.icgrep.anml.unique.regex" in regex_file:
-        # T00 slow
+        # Too slow
         warmup_iters = 1
         exec_iters = 1
     # warmup
     for _ in range(warmup_iters):
-        for input_id in range(multi_input):
-            icgrep_output = run(
+        for _ in range(multi_input):
+            _ = run(
                 regex_file,
                 input_path,
                 repeat=input_repeats,
@@ -39,10 +40,11 @@ def run_regex_file(
                 verbose=True,
             )
     # run
+    icgrep_count = 0
     for _ in range(exec_iters):
-        icgrep_time_multi_input = 0
+        icgrep_time_multi_input: float = 0.0
         icgrep_count = 0
-        for input_id in range(multi_input):
+        for _ in range(multi_input):
             icgrep_output = run(
                 regex_file,
                 input_path,
@@ -53,18 +55,16 @@ def run_regex_file(
             icgrep_time_multi_input += get_icgrep_time(icgrep_output.stdout)
             icgrep_count += get_icgrep_count(icgrep_output.stdout)
         global_timer.add_timing("run_regex", icgrep_time_multi_input)
-        # print(icgrep_output.stdout)
-    input_size = multi_input * input_repeats * input_size / 1024 / 1024  # MB
-    global_timer.append_data("run_regex", "input_size", input_size)
+    input_size_mb = multi_input * input_repeats * input_size / 1024 / 1024  # MB
+    global_timer.append_data("run_regex", "input_size", input_size_mb)
     avg_duration = global_timer.get_value("run_regex", "avg_duration")
-    throughput = input_size / avg_duration * 1024  # MB/s
+    throughput = input_size_mb / avg_duration * 1024  # MB/s
     global_timer.append_data("run_regex", "throughput", throughput)
-    # global_timer.append_data("run_regex", "count", icgrep_count)
     print(f"icgrep count: {icgrep_count}")
     return icgrep_count
 
 
-def main():
+def main() -> None:
     args_parser = argparse.ArgumentParser(description="Benchmarking icgrep")
     args_parser.add_argument(
         "-f",

@@ -1,17 +1,14 @@
 import argparse
 import os
-import sys
 import subprocess
-import shlex
-from colorama import Fore, Style
 from .command_tool import exe_command
 
 
-cuurent_dir = os.path.dirname(os.path.abspath(__file__))
-small_input = os.path.join(cuurent_dir, "../datasets_small/input/abcde.txt")
+cuurent_dir: str = os.path.dirname(os.path.abspath(__file__))
+small_input: str = os.path.join(cuurent_dir, "../datasets_small/input/abcde.txt")
 
 
-def pcre2pablo(pcre, pablo):
+def pcre2pablo(pcre: str, pablo: str) -> str:
 
     icgrep_cmd = [
         "icgrep",
@@ -30,7 +27,7 @@ def pcre2pablo(pcre, pablo):
     return pablo
 
 
-def pcrefile2pablo(pcre_file_path, pablo):
+def pcrefile2pablo(pcre_file_path: str, pablo: str) -> subprocess.CompletedProcess[str]:
     icgrep_cmd = [
         "icgrep",
         # '-e="' + pcre + '"',
@@ -48,7 +45,13 @@ def pcrefile2pablo(pcre_file_path, pablo):
     return output
 
 
-def run_icgrep(pcre, text, repeat=1, input_size=-1, verbose=True):
+def run_icgrep(
+    pcre: str,
+    text: str,
+    repeat: int = 1,
+    input_size: int = -1,
+    verbose: bool = True,
+) -> subprocess.CompletedProcess[str]:
     icgrep_cmd = [
         "icgrep",
         "-e=" + pcre,
@@ -66,7 +69,13 @@ def run_icgrep(pcre, text, repeat=1, input_size=-1, verbose=True):
     return output
 
 
-def run_icgrep_from_file(file_path, text, repeat=1, input_size=-1, verbose=True):
+def run_icgrep_from_file(
+    file_path: str,
+    text: str,
+    repeat: int = 1,
+    input_size: int = -1,
+    verbose: bool = True,
+) -> subprocess.CompletedProcess[str]:
     icgrep_cmd = [
         "icgrep",
         "-f=" + file_path,

@@ -1,26 +1,30 @@
 import os
+from typing import Any
 import pandas as pd
-import sys
 from scipy.stats import gmean
 import figurePlotter
-from figurePlotter.df2latex import LatexPrinter
 
 from process_result import process_two_stage
 
 
-results_baseline_cpu_csv = os.path.join(
+def _order_key(item: tuple[str, float, str]) -> float:
+    return item[1]
+
+
+results_baseline_cpu_csv: str = os.path.join(
     os.environ["BITGEN_ROOT"], "results/csv/exec_baseline_arpg_1input.csv"
 )
-results_baseline_cpu_hs_csv = os.path.join(
+results_baseline_cpu_hs_csv: str = os.path.join(
     os.environ["BITGEN_ROOT"], "results/csv/exec_baseline_hs_arpg_1input.csv"
 )
 
-results_csv = os.path.join(
+results_csv: str = os.path.join(
     os.environ["BITGEN_ROOT"], "results/csv/exec_tune_best_arpg_1input.csv"
 )
-output_name = "throughput_fullapp_1input_new2"
+output_name: str = "throughput_fullapp_1input_new2"
 
-def load_csv(baseline_path, results_path):
+
+def load_csv(baseline_path: str, results_path: str) -> pd.DataFrame:
     df = pd.read_csv(results_path)
     df = process_two_stage(df=df)
     df2 = pd.read_csv(baseline_path)
@@ -30,17 +34,17 @@ def load_csv(baseline_path, results_path):
     df = df[["exe", "app", "throughput"]]
     return df
 
-df_cpu = pd.read_csv(results_baseline_cpu_csv)
+
+df_cpu: pd.DataFrame = pd.read_csv(results_baseline_cpu_csv)
 df_cpu = df_cpu[["exe", "app", "throughput"]]
-df_cpu_hs = pd.read_csv(results_baseline_cpu_hs_csv)
+df_cpu_hs: pd.DataFrame = pd.read_csv(results_baseline_cpu_hs_csv)
 df_cpu_hs = df_cpu_hs.loc[df_cpu_hs.groupby(["app"])["throughput"].idxmax()]
 df_cpu_hs["exe"] = "hs"
-# print("df_cpu_hs", df_cpu_hs)
 df_cpu_hs = df_cpu_hs[["exe", "app", "throughput"]]
-df_cpu_hs_1core = pd.read_csv(results_baseline_cpu_hs_csv)
+df_cpu_hs_1core: pd.DataFrame = pd.read_csv(results_baseline_cpu_hs_csv)
 df_cpu_hs_1core = df_cpu_hs_1core[df_cpu_hs_1core["exe"] == "hs"]
 df_cpu_hs_1core["exe"] = "hs_1"
-df = pd.read_csv(results_csv)
+df: pd.DataFrame = pd.read_csv(results_csv)
 df = process_two_stage(df=df)
 df = df[df["name"] == "run_regex"]
 df = df[["exe", "app", "throughput"]]
@@ -49,13 +53,12 @@ df = pd.concat([df, df_cpu, df_cpu_hs, df_cpu_hs_1core], ignore_index=True)
 
 print(df)
 
-# df = pd.concat([df, df_8input, df_16input], ignore_index=True)
-df_pivot = df.pivot(index="app", columns="exe", values="throughput")
+df_pivot: pd.DataFrame = df.pivot(index="app", columns="exe", values="throughput")
 print(df_pivot)
 
 
 # Reorder columns
-exec_order = {
+exec_order: dict[str, tuple[float, str]] = {
     # name: (order, column_name)
     "ac_cuda": (-0, "ac_cuda"),
     "ac_cuda_fuse_bit": (-1, "ac_cuda_fuse_bit"),
@@ -77,16 +80,16 @@ exec_order = {
 }
 
 # Reorder and rename columns based on exec_order
-column_reorder = []
+column_reorder: list[tuple[str, float, str]] = []
 for exe in df_pivot.columns.tolist():
     if exe in exec_order and exec_order[exe][0] >= 0:
-        column_reorder.append([exe, exec_order[exe][0], exec_order[exe][1]])
-column_reorder = sorted(column_reorder, key=lambda x: x[1])
+        column_reorder.append((exe, exec_order[exe][0], exec_order[exe][1]))
+column_reorder = sorted(column_reorder, key=_order_key)
 df_pivot = df_pivot[[col[0] for col in column_reorder]]
 df_pivot.rename(columns={col[0]: col[2] for col in column_reorder}, inplace=True)
 
 # Reorder and remove rows based on app_order
-app_order = {
+app_order: dict[str, tuple[float, str]] = {
     "Brill": (0, "Brill"),
     "CAV": (1, "ClamAV"),
     "Dotstar": (2, "Dotstar"),
@@ -98,20 +101,20 @@ app_order = {
     "Ranges1": (13, "Ranges1"),
     "TCP": (14, "TCP"),
 }
-row_reorder = []
+row_reorder: list[tuple[str, float, str]] = []
 for app in df_pivot.index.tolist():
     if app in app_order and app_order[app][0] >= 0:
-        row_reorder.append([app, app_order[app][0], app_order[app][1]])
+        row_reorder.append((app, app_order[app][0], app_order[app][1]))
     elif "_8" in app:
-        row_reorder.append([app, 998, app])
+        row_reorder.append((app, 998, app))
     elif "_16" in app:
-        row_reorder.append([app, 999, app])
-row_reorder = sorted(row_reorder, key=lambda x: x[1])
+        row_reorder.append((app, 999, app))
+row_reorder = sorted(row_reorder, key=_order_key)
 df_pivot = df_pivot.reindex([row[0] for row in row_reorder])
 df_pivot.rename(index={row[0]: row[2] for row in row_reorder}, inplace=True)
 
-apps = df_pivot.index.tolist()
-exes = df_pivot.columns.tolist()
+apps: list[str] = df_pivot.index.tolist()
+exes: list[str] = df_pivot.columns.tolist()
 print("apps", apps)
 print("exes", exes)
 
@@ -122,11 +125,11 @@ df_pivot = df_pivot.fillna(0.1)
 
 
 # Normalize the throughput values to the 'ngap' column
-df_pivot_norm = df_pivot.div(df_pivot['ngAP'], axis=0)
+df_pivot_norm: pd.DataFrame = df_pivot.div(df_pivot["ngAP"], axis=0)
 print("Normalized data:")
 print(df_pivot_norm)
 
-figure_path = os.path.join(
+figure_path: str = os.path.join(
     os.environ["BITGEN_ROOT"], "results", "figures", f"{output_name}.pdf"
 )
 os.makedirs(os.path.dirname(figure_path), exist_ok=True)
@@ -143,14 +146,14 @@ figurePlotter.bar(
         "ylim": [0.1, 1000],
         "labelExceedYlim": True,
         "labelAllY": False,
-        "xyscale": [None, 'log'],
+        "xyscale": [None, "log"],
         "showxyTicksLabel": [True, True],
         "xyticksRotation": [30, 0],
         "xyticksMajorLocator": [None, None],
     },
     legendConfig={
         "position": "lower center",
-        "positionOffset": (0.5, 0.95), # (0.5, 0.5),
+        "positionOffset": (0.5, 0.95),
         "col": 10,
         "legend.columnspacing": 1,
         "legend.handlelength": 2,
@@ -159,46 +162,50 @@ figurePlotter.bar(
 )
 
 
-df_latex = df_pivot.round(1)
+df_latex: pd.DataFrame = df_pivot.round(1)
 df_latex.reset_index(inplace=True)
 
 exes = df_latex.columns.tolist()
 exes = [exe for exe in exes if exe != "app"]
 print("exes", exes)
-exe_norm = "bitGen"
+exe_norm: str = "bitGen"
 
-data = []
+data: list[dict[str, Any]] = []
 for row in df_latex.iterrows():
     max_exe = row[1][exes].idxmax()
-    data_row = {"app": row[1]["app"]}
+    data_row: dict[str, Any] = {"app": row[1]["app"]}
     for exe in exes:
         if exe not in row[1]:
             raise ValueError(f"Missing {exe} in {row[1]}")
         norm = row[1][exe_norm] / row[1][exe]
-        output = row[1][exe]
+        val = row[1][exe]
         if exe == max_exe:
-            output = f"\\textbf{{{output:.1f}}}"
+            output = f"\\textbf{{{val:.1f}}}"
         else:
-            output = f"{output}"
+            output = f"{val}"
         if exe == exe_norm:
             output = f"{output}"
         else:
             output = f"{output} & {norm:.1f}$\\times$"
-        
+
         df_latex.at[row[0], exe] = output
         data_row[exe] = row[1][exe]
-        data_row[exe+"_norm"] = row[1][exe_norm] / row[1][exe]
+        data_row[exe + "_norm"] = row[1][exe_norm] / row[1][exe]
     data.append(data_row)
-df_new = pd.DataFrame(data)
+df_new: pd.DataFrame = pd.DataFrame(data)
 
-gmean_row = {"app": "gmean"}
+gmean_row: dict[str, Any] = {"app": "gmean"}
 for exe in exes:
-    gmean_row[exe] = gmean([val for val in df_new[exe] if isinstance(val, (int, float)) and val > 0])
-    gmean_row[exe + "_norm"] = gmean([val for val in df_new[exe + "_norm"] if isinstance(val, (int, float)) and val > 0])
+    gmean_row[exe] = float(
+        gmean([val for val in df_new[exe] if isinstance(val, (int, float)) and val > 0])
+    )
+    gmean_row[exe + "_norm"] = float(
+        gmean([val for val in df_new[exe + "_norm"] if isinstance(val, (int, float)) and val > 0])
+    )
 
 df_new = pd.concat([df_new, pd.DataFrame([gmean_row])], ignore_index=True)
 print(df_new)
-df_new_path = os.path.join(
+df_new_path: str = os.path.join(
     os.environ["BITGEN_ROOT"], "results", "tables", f"{output_name}.csv"
 )
 os.makedirs(os.path.dirname(df_new_path), exist_ok=True)

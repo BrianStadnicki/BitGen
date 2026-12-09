@@ -1,23 +1,30 @@
 import argparse
+from typing import Any
 from bitgen.tool.pcre import read_regex_from_pcre_file
 import yaml
 
 
-def gen_app_str(regex_file_path, inputstream, regex_group_size, output, app_name):
+def gen_app_str(
+    regex_file_path: str,
+    inputstream: str,
+    regex_group_size: int,
+    output: str,
+    app_name: str,
+) -> None:
     regexes = read_regex_from_pcre_file(regex_file_path)
     # group regexes
-    regexes = [
+    regex_groups: list[list[str]] = [
         regexes[i : i + regex_group_size]
         for i in range(0, len(regexes), regex_group_size)
     ]
-    # print(f"regexes: {regexes}")
-    config = {
+    apps_list: list[dict[str, Any]] = []
+    config: dict[str, Any] = {
         "config_name": f"app_{app_name}",
         "root": "${BITGEN_ROOT}/datasets/Regex/",
-        "apps": [],
+        "apps": apps_list,
     }
-    for regex_id, regex in enumerate(regexes):
-        config["apps"].append(
+    for regex_id, regex in enumerate(regex_groups):
+        apps_list.append(
             {
                 "name": f"{app_name}_str_{regex_id}",
                 "type": "str",
@@ -26,10 +33,9 @@ def gen_app_str(regex_file_path, inputstream, regex_group_size, output, app_name
             }
         )
     # Write the data to a YAML file
-    # print(f"config: {config}")
     with open(output, "w") as file:
         yaml.dump(
-            config, file, default_flow_style=False, sort_keys=False, width=float("inf")
+            config, file, default_flow_style=False, sort_keys=False, width=int(1e9)
         )
     print("YAML file generated successfully!")
     print(f"Output file: {output}")

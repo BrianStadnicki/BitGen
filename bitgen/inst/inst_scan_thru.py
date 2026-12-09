@@ -5,10 +5,10 @@ from .inst import BsInst, BsInstType
 
 class BsScanThru(BsInst):
     def __init__(self, operands: tuple[int, int], ret: int = 0) -> None:
-        super().__init__(BsInstType.SCANTHRU, operands, ret) # type: ignore
+        super().__init__(BsInstType.SCANTHRU, operands, ret)
         self.n_operand = 2
-        self.operand1 = operands[0]
-        self.operand2 = operands[1]
+        self.operand1: int = operands[0]
+        self.operand2: int = operands[1]
         self.ret = ret
 
     # def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:

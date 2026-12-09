@@ -1,23 +1,35 @@
-from itertools import chain
-from typing import Any, Literal
+import builtins
+from typing import Any
 
 from .nfa import NFA, State
-from .bitstream import Bitstream
-from .inst import *
+from .inst import (
+    BsAdvance,
+    BsAnd,
+    BsAssign,
+    BsBlock,
+    BsCall,
+    BsInst,
+    BsMatch,
+    BsOr,
+    BsState,
+    VarKey,
+    VarNameMap,
+)
 from .codegen import Generator, PythonGenerator, CudaGenerator
 
 
-def print_list(l, end="\n"):
+def print_list(items: list[Any], end: str = "\n") -> None:
     print("[", end="")
-    for i in l:
+    for i in items:
         if isinstance(i, list):
             print_list(i, end="")
         else:
             print(str(i) + ", ", end="")
     print("]", end=end)
 
-def in_list(l, item):
-    for i in l:
+
+def in_list(items: list[Any], item: Any) -> bool:
+    for i in items:
         if isinstance(i, list):
             if in_list(i, item):
                 return True
@@ -25,20 +37,23 @@ def in_list(l, item):
             return True
     return False
 
+
 class BitstreamCompiler:
-    def __init__(self, nfa: NFA):
-        self.nfa = nfa
+    def __init__(self, nfa: NFA) -> None:
+        self.nfa: NFA = nfa
         self.insts: list[list[BsInst]] = []
-        self.paths_state = []
+        self.paths_state: list[list[int]] = []
         self.paths_inst: list[list[BsInst]] = []
-        self.var_name_map: dict[int | str | tuple[int, ...],str] = {}  # var_id -> var_name
-        self.name_var_map: dict[str,int] = {}  # var_name -> var_id
-        self.var_prefix_count: dict[str,int] = {}
+        self.var_name_map: VarNameMap = {}  # var_id -> var_name
+        self.name_var_map: dict[str, int] = {}  # var_name -> var_id
+        self.var_prefix_count: dict[str, int] = {}
 
-        self.cc_stream: dict[int,int] = {}  # state_id -> cc_var_id
+        self.cc_stream: dict[int, int] = {}  # state_id -> cc_var_id
         self.cc_insts: list[BsInst] = []
+        self.input_stream_var: int = 0
+        self.out_stream_var: int = 0
 
-    def get_var_name_by_id(self, var_id: int | str | tuple[int, ...]) -> str:
+    def get_var_name_by_id(self, var_id: VarKey) -> str:
         return self.var_name_map[var_id]
 
     def get_var_id_by_name(self, var_name: str) -> int:
@@ -57,35 +72,32 @@ class BitstreamCompiler:
         self.var_prefix_count[var_name_prefeix] += 1
         return self.add_var(var_name)
 
-    def check_duplicate_list(self, state_id_paths) -> None:
-        seen = set()
+    def check_duplicate_list(self, state_id_paths: list[list[int]]) -> None:
+        seen: set[tuple[int, ...]] = set()
         for state_id_path in state_id_paths:
             t = tuple(state_id_path)
             if t in seen:
-                assert "Duplicate found: %s" % str(state_id_path)
+                assert False, "Duplicate found: %s" % str(state_id_path)
             else:
                 seen.add(t)
 
     def lower(self, type: str, file_path: str) -> None:
         # self.check_duplicate_list(self.paths_state)
-        with open(file_path, "w") as f:
-            if type == "bitstream":
-                Gen = Generator
-            elif type == "python":
-                Gen = PythonGenerator
-            elif type == "cuda":
-                Gen = CudaGenerator
-            else:
-                raise ValueError("Unknown lower type.")
-            gen = Gen(
-                f,
-                self.insts,
-                self.cc_insts,
-                self.paths_inst,
-                self.paths_state,
-                self.var_name_map,
-            )
-            gen.lower()
+        gen_cls: builtins.type[Generator]
+        if type == "bitstream":
+            gen_cls = Generator
+        elif type == "python":
+            gen_cls = PythonGenerator
+        elif type == "cuda":
+            gen_cls = CudaGenerator
+        else:
+            raise ValueError("Unknown lower type.")
+        all_insts: list[list[BsInst]] = [self.cc_insts] + self.insts + self.paths_inst
+        gen = gen_cls(
+            all_insts,
+            [self.var_name_map for _ in all_insts],
+        )
+        gen.lower(input_path=file_path)
 
     def find_state_in_path(self, state_id: int, path: list[int] | int, level: int = 0) -> tuple[bool, int]:
         level_next = level
@@ -119,7 +131,7 @@ class BitstreamCompiler:
         state: State,
         marker_stream: int,
         state_path_to_state: list[int],  # Excluded state,
-        insts_before: list[BsInst], 
+        insts_before: list[BsInst],
     ) -> tuple[list[BsInst], list[int], int | tuple[int, ...]]:
         print("~~~~~ state", state.id)
         print("~~~~~ state_path_to_state_excluded", state_path_to_state)
@@ -138,25 +150,27 @@ class BitstreamCompiler:
         else:
             cc_var = self.cc_stream[state.id]
 
+        and_var = self.create_var("and")
         inst_and = BsAnd(
             (marker_stream, cc_var),
-            self.create_var("and"),
+            and_var,
         )
         state_insts.append(inst_and)
+        adv_var = self.create_var("adv")
         inst_advance = BsAdvance(
-            (inst_and.ret, 1),
-            self.create_var("adv"),
+            (and_var, 1),
+            adv_var,
         )
         state_insts.append(inst_advance)
         if state.is_report():
             inst_or = BsOr(
-                (self.out_stream_var, inst_advance.ret),
+                (self.out_stream_var, adv_var),
                 self.out_stream_var,
             )
             inst_or.ret_type = ""
             state_insts.append(inst_or)
 
-        inst_state = BsState((state_insts,), inst_advance.ret, str(state.id))
+        inst_state = BsState((state_insts,), adv_var, str(state.id))
         insts.append(inst_state)
 
         if state.neighbors is None or len(state.neighbors) == 0:
@@ -177,16 +191,11 @@ class BitstreamCompiler:
                     insts_before + insts, state_path_to_state + [state.id], neighbor.id
                 )
                 continue
-            # # if neighbor.id in state_path:
-            # if in_list(state_path, neighbor.id):
-            #     print_list(state_path + [neighbor.id])
-            #     print("Loop found.")
-            #     continue
 
             block_body_inst, block_state_path, result_marker_stream = (
                 self.compile_state(
                     neighbor,
-                    inst_advance.ret,
+                    adv_var,
                     state_path_to_state + [state.id],
                     insts_before + insts,
                 )
@@ -196,6 +205,7 @@ class BitstreamCompiler:
             block_body_result_marker_streams.append(result_marker_stream)
             neighbor_not_in_loop.append(neighbor)
 
+        block_res_var: int | tuple[int, ...]
         if len(block_body_insts) == 1:
             insts += block_body_insts[0]
             block_res_var = block_body_result_marker_streams[0]
@@ -206,26 +216,26 @@ class BitstreamCompiler:
             for idx, block_body_inst in enumerate(block_body_insts):
                 print(f"body_{idx}: {block_body_inst}")
                 block_inst = BsBlock(
-                    (block_body_inst,), block_body_result_marker_streams[idx],
-                    name = f"From state {state.id} to {state.neighbors[idx].id}"
+                    (block_body_inst,),
+                    block_body_result_marker_streams[idx],
+                    name=f"From state {state.id} to {state.neighbors[idx].id}",
                 )
                 block_result_vars.append(block_inst.ret)
                 block_insts.append(block_inst)
                 state_path_from_state.extend([state.id] + block_body_state_paths[idx])
 
             # The results of multiple neighbors are connect by OR
-            block_res_var = self.create_var("block_res")
+            block_res_id = self.create_var("block_res")
+            block_res_var = block_res_id
             for idx, block_result_var in enumerate(block_result_vars):
                 if idx == 0:
-                    assign_inst = BsAssign((block_result_var,), block_res_var)
+                    assign_inst = BsAssign((block_result_var,), block_res_id)
                     block_insts.append(assign_inst)
                 else:
-                    or_inst = BsOr((block_result_var, block_res_var), block_res_var)
+                    or_inst = BsOr((block_result_var, block_res_id), block_res_id)
                     or_inst.ret_type = ""
                     block_insts.append(or_inst)
             insts += block_insts
-
-        # state_path.append(block_state_paths)
 
         # insts only store the inst starting from this state
         # insts = [[state match], [block1, block 2, final]]
@@ -233,7 +243,7 @@ class BitstreamCompiler:
         print("state_path_from_state", state_path_from_state)
         return insts, state_path_from_state, block_res_var
 
-    def compile(self):
+    def compile(self) -> None:
 
         self.input_stream_var = self.add_var("input_stream")
         self.out_stream_var = self.add_var("bs_result")
@@ -241,18 +251,24 @@ class BitstreamCompiler:
         start_states = self.nfa.get_start_states()
 
         states = start_states + always_active_states
+        insts: list[BsInst] = []
+        path: list[int] = []
         for _, state in enumerate(states):
+            start_var = self.create_var("start")
             if state.start == 0:
                 inst_assign = BsCall(
-                    ("create_start", f"len(input_stream) + 1"),
-                    self.create_var("start"),
+                    ("create_start", "len(input_stream) + 1"),
+                    start_var,
                 )
             elif state.start == 1:
                 inst_assign = BsCall(
-                    ("create_ones", f"len(input_stream) + 1"),
-                    self.create_var("start"),
+                    ("create_ones", "len(input_stream) + 1"),
+                    start_var,
                 )
-            marker_stream = inst_assign.ret # pyright: ignore[reportPossiblyUnboundVariable]
+            else:
+                raise ValueError(f"Unknown state start value: {state.start}")
+            marker_stream = start_var
+            _ = inst_assign
 
             insts, path_from_state_included, _ = self.compile_state(
                 state, marker_stream, [], []

@@ -1,12 +1,13 @@
 # my_logger.py
 import logging
 from logging.handlers import RotatingFileHandler
+from typing import TextIO
 import colorlog
 import os
 
 
 # Validate and set the logging level
-valid_levels = {
+valid_levels: dict[str, int] = {
     'CRITICAL': logging.CRITICAL,
     'ERROR': logging.ERROR,
     'WARNING': logging.WARNING,
@@ -16,15 +17,15 @@ valid_levels = {
 }
 
 class MyLogger:
-    _logger_instance = None
+    _logger_instance: logging.Logger | None = None
 
     @staticmethod
     def get_logger(
         name: str = "AppLogger",
-        log_file: str = None,
+        log_file: str | None = None,
         max_bytes: int = 10485760,
         backup_count: int = 5,
-    ):
+    ) -> logging.Logger:
         # Ensure the logger is created only once
         if MyLogger._logger_instance is None:
             MyLogger._logger_instance = logging.getLogger(name)
@@ -34,7 +35,7 @@ class MyLogger:
             MyLogger._logger_instance.setLevel(logging_level)
 
             # Create a console handler with color support
-            console_handler = logging.StreamHandler()
+            console_handler: logging.StreamHandler[TextIO] = logging.StreamHandler()
             formatter = colorlog.ColoredFormatter(
                 "%(log_color)s%(levelname)s: %(message)s",
                 log_colors={
@@ -66,26 +67,26 @@ class MyLogger:
         return MyLogger._logger_instance
 
     @staticmethod
-    def debug(msg: str):
+    def debug(msg: str) -> None:
         logger = MyLogger.get_logger()  # Retrieve the singleton logger instance
         logger.debug(msg)
 
     @staticmethod
-    def info(msg: str):
+    def info(msg: str) -> None:
         logger = MyLogger.get_logger()
         logger.info(msg)
 
     @staticmethod
-    def warning(msg: str):
+    def warning(msg: str) -> None:
         logger = MyLogger.get_logger()
         logger.warning(msg)
 
     @staticmethod
-    def error(msg: str):
+    def error(msg: str) -> None:
         logger = MyLogger.get_logger()
         logger.error(msg)
 
     @staticmethod
-    def critical(msg: str):
+    def critical(msg: str) -> None:
         logger = MyLogger.get_logger()
         logger.critical(msg)

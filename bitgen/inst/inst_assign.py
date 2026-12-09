@@ -1,3 +1,5 @@
+from typing import Literal
+
 from .inst import BsInst, BsInstType
 
 
@@ -5,7 +7,7 @@ class BsAssign(BsInst):
     def __init__(self, operands: tuple[int | str | tuple[int, ...]], ret: int | tuple[int, ...] = 0) -> None:
         super().__init__(BsInstType.ASSIGN, operands, ret)
         self.n_operand = 1
-        self.operand1 = operands[0]
+        self.operand1: int | str | tuple[int, ...] = operands[0]
         self.ret = ret
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
@@ -28,7 +30,7 @@ class BsAssign(BsInst):
             code += f" # {self.comment}"
         return code
     
-    def get_torch_module(self):
+    def get_torch_module(self) -> Literal["BSAssign"]:
         return "BSAssign"
 
     def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...],int] | None = None) -> str:

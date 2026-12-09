@@ -1,16 +1,44 @@
-from typing import cast
-
-from bitgen.inst.inst import BsInst
-from bitgen.inst.inst_block_while import BsWhile
-
-from ..inst import BsInstType, BsAssign, BsAdvance, BsStr
+from ..inst import (
+    BsAdd,
+    BsAdvance,
+    BsAnd,
+    BsAssign,
+    BsInst,
+    BsInstType,
+    BsMatchStar,
+    BsNot,
+    BsOr,
+    BsScanThru,
+    BsScanThruStream,
+    BsSel,
+    BsStr,
+    BsStreamDefine,
+    BsStreamLoad,
+    BsStreamStore,
+    BsWhile,
+    BsXor,
+    VarKey,
+    VarNameMap,
+)
 from ..passes.pass_utils import update_insts
 from .. import config as cfg
 
+BinaryIntInst = (
+    BsAnd,
+    BsOr,
+    BsXor,
+    BsAdd,
+    BsMatchStar,
+    BsScanThru,
+    BsScanThruStream,
+    BsSel,
+)
+UnaryIntInst = (BsAssign, BsNot, BsStreamDefine, BsStreamLoad, BsStreamStore)
+
 
 class cc_advance_pass:
-    def __init__(self):
-        self.pass_name = "cc_advance"
+    def __init__(self) -> None:
+        self.pass_name: str = "cc_advance"
         self.advance_count: dict[int | tuple[int, ...], int] = {}  # var_id -> advance_count
         self.advance_count_dyn: dict[int | tuple[int, ...], int] = {}
 
@@ -22,22 +50,27 @@ class cc_advance_pass:
             self.advance_count[var_id] = 0
         return self.advance_count[var_id]
 
-    def add_new_var(self, var_name_map: dict[int | str | tuple[int, ...],str], var_name: str):
+    def add_new_var(self, var_name_map: VarNameMap, var_name: str) -> int:
         new_var_id = len(var_name_map)
         var_name_map[new_var_id] = var_name
         return new_var_id
 
-    def get_max_adv_in_while(self, insts: list[BsInst]):
+    def get_max_adv_in_while(self, insts: list[BsInst]) -> int:
         max_adv = 0
         for _, inst in enumerate(insts):
-            if inst.type == BsInstType.ADVANCE:
+            if isinstance(inst, BsAdvance):
                 max_adv += 1
-                assert cast(BsAdvance, inst).operand2 == 1
+                assert inst.operand2 == 1
         return max_adv
 
     def insert_cc_shared_memory_store(
-        self, adv_var_stored: list[int | str | tuple[int, ...]], inst_id: int, insert_insts: dict[BsInst, int], var_name_map: dict[int | str | tuple[int, ...],str], first_adv_pos: int
-    ):
+        self,
+        adv_var_stored: list[VarKey],
+        inst_id: int,
+        insert_insts: dict[BsInst, int],
+        var_name_map: VarNameMap,
+        first_adv_pos: int,
+    ) -> None:
         # Insert memory store for previous `cc_advance_max_num` advance inst at first_adv_pos.
         cc_advance_max_num = cfg.GLOBAL_CONFIG["pass_cc_advanced_max"]
         block_size = cfg.GLOBAL_CONFIG["block_size"][0]
@@ -61,13 +94,17 @@ class cc_advance_pass:
         new_sync_inst_str = BsStr(("__syncthreads();",))
         insert_insts[new_sync_inst_str] = first_adv_pos
 
-    def advance(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...],str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
+    def advance(
+        self, insts: list[BsInst], var_name_map: VarNameMap
+    ) -> tuple[list[BsInst], VarNameMap]:
         new_insts = insts.copy()
         insert_insts: dict[BsInst, int] = {}  # inst -> pos_id
         first_adv_pos = -1
         accum_adv_num = 0
-        adv_var_stored:  list[int | str | tuple[int, ...]] = []
+        adv_var_stored: list[VarKey] = []
         adv_inst_stored: list[tuple[BsInst, int]] = []
+        cc_advance_max_num = cfg.GLOBAL_CONFIG["pass_cc_advanced_max"]
+        block_size = cfg.GLOBAL_CONFIG["block_size"][0]
 
         for inst_id, inst in enumerate(insts):
             ret_id = inst.ret
@@ -76,47 +113,44 @@ class cc_advance_pass:
 
             # Disable cc_advance for while loop body.
             # reset advance_count to 0.
-            if inst.type == BsInstType.WHILE:
-                condition_offset = self.get_advance_count(cast(BsWhile, inst).condition)
-                assert isinstance(cast(BsWhile, inst).ret, int)
-                ret_offset = self.get_advance_count(cast(int, cast(BsWhile, inst).ret))
+            if isinstance(inst, BsWhile):
+                condition_offset = self.get_advance_count(inst.condition)
+                assert isinstance(inst.ret, int)
+                ret_offset = self.get_advance_count(inst.ret)
                 assert ret_offset == condition_offset
-                var_cc_adv: list[tuple[int, int, int]] = []  # (cc_var, adv_count)
-                for _, inst_in_while in enumerate(cast(BsWhile, inst).body.body):
+                var_cc_adv: list[tuple[int, int, int]] = []  # (cc_var, cc_adv_id, adv_count)
+                for _, inst_in_while in enumerate(inst.body.body):
                     ret_id = inst_in_while.ret
-                    if inst_in_while.type == BsInstType.WHILE:
+                    if isinstance(inst_in_while, BsWhile):
                         break
                     if inst_in_while.n_operand == 2:
-                        if inst_in_while.type == BsInstType.ADVANCE:
-                            advance_count = self.get_advance_count(
-                                cast(BsAdvance, inst_in_while).operand1
+                        if isinstance(inst_in_while, BsAdvance):
+                            advance_count = self.get_advance_count(inst_in_while.operand1)
+                            self.advance_count[inst_in_while.ret] = advance_count + int(
+                                inst_in_while.operand2
                             )
-                            self.advance_count[cast(BsAdvance, inst_in_while).ret] = advance_count + int(
-                                cast(BsAdvance, inst_in_while).operand2
-                            )
-                            # print(f"adv cc: {var_name_map[inst_in_while.operand1]}, offset={self.get_advance_count(inst_in_while.operand1)}, ret={var_name_map[ret_id]}, offset={self.get_advance_count(ret_id)}")
-                        elif inst_in_while.type == BsInstType.AND:
+                        elif isinstance(inst_in_while, BsAnd):
                             advance_count_operand1 = self.get_advance_count(
-                                cast(BsAdvance, inst_in_while).operand1
+                                inst_in_while.operand1
                             )
                             advance_count_operand2 = self.get_advance_count(
-                                cast(BsAdvance, inst_in_while).operand2
+                                inst_in_while.operand2
                             )
-                            align_to_operand: int = 0
-                            align_operand: int = -1
+                            align_to_operand = 0
+                            align_operand = -1
                             if advance_count_operand1 > advance_count_operand2:
-                                align_operand = cast(BsAdvance, inst_in_while).operand2
-                                align_to_operand: int = cast(BsAdvance, inst_in_while).operand1
+                                align_operand = inst_in_while.operand2
+                                align_to_operand = inst_in_while.operand1
                             elif advance_count_operand1 < advance_count_operand2:
-                                align_operand = cast(BsAdvance, inst_in_while).operand1
-                                align_to_operand: int = cast(BsAdvance, inst_in_while).operand2
-                            
-                            if var_name_map[align_operand].startswith("CC__"): # pyright: ignore[reportPossiblyUnboundVariable]
+                                align_operand = inst_in_while.operand1
+                                align_to_operand = inst_in_while.operand2
+
+                            if align_operand != -1 and var_name_map[align_operand].startswith("CC__"):
                                 adv_count = self.get_advance_count(align_to_operand)
                                 assert isinstance(ret_id, int)
                                 self.advance_count[ret_id] = adv_count
                                 cc_adv_name = (
-                                    var_name_map[align_operand] # pyright: ignore[reportPossiblyUnboundVariable]
+                                    var_name_map[align_operand]
                                     + "_advance"
                                     + str(adv_count)
                                 )
@@ -126,20 +160,16 @@ class cc_advance_pass:
                                     try_num += 1
                                     cc_adv_name = cc_adv_name + "_" + str(try_num)
                                 cc_adv_id = self.add_new_var(var_name_map, cc_adv_name)
-                                var_cc_adv.append((align_operand, cc_adv_id, adv_count)) # pyright: ignore[reportUnknownArgumentType, reportPossiblyUnboundVariable]
+                                var_cc_adv.append((align_operand, cc_adv_id, adv_count))
 
-                                if cast(BsAdvance, inst_in_while).operand1 == align_operand: # pyright: ignore[reportPossiblyUnboundVariable]
-                                    cast(BsAdvance, inst_in_while).operand1 = cc_adv_id
+                                if inst_in_while.operand1 == align_operand:
+                                    inst_in_while.operand1 = cc_adv_id
                                 else:
-                                    cast(BsAdvance, inst_in_while).operand2 = cc_adv_id
-                                # print(var_name_map[align_operand])
-                            # print(f"op1={var_name_map[inst_in_while.operand1]}, offset={advance_count_operand1}.   op2={var_name_map[inst_in_while.operand2]}, offset={advance_count_operand2}.  ret={var_name_map[ret_id]}, offset={self.get_advance_count(ret_id)}")
+                                    inst_in_while.operand2 = cc_adv_id
 
                     else:
                         # Same advance count for the output variable.
                         pass
-                        # self.advance_count[ret_id] = self.get_advance_count(inst_in_while.operand1)
-                        # print(f"op1={var_name_map[inst_in_while.operand1]}.   ret={var_name_map[ret_id]}, offset={self.get_advance_count(ret_id)}")
 
                 if accum_adv_num + len(var_cc_adv) >= cc_advance_max_num:
                     self.insert_cc_shared_memory_store(
@@ -158,12 +188,11 @@ class cc_advance_pass:
                     accum_adv_num = 0
                     adv_var_stored = []
 
-                # assert len(var_cc_adv) < cc_advance_max_num
                 if len(var_cc_adv) >= cc_advance_max_num:
                     for cc_var, cc_adv_id, adv_count in var_cc_adv:
                         adv_inst = BsAdvance((cc_var, adv_count), cc_adv_id)
                         adv_inst.operation = "BSAdvanceLeftFunctionSync"
-                        adv_inst.shared_adv_mem_offset = f"0"
+                        adv_inst.shared_adv_mem_offset = "0"
                         insert_insts[adv_inst] = inst_id
                     var_cc_adv = []
 
@@ -181,56 +210,57 @@ class cc_advance_pass:
                     adv_inst.operation = "BSAdvanceLeftFunction"
                     adv_inst.shared_adv_mem_offset = f"{shared_adv_mem_id} * {block_size}"
                     adv_inst_stored.append((adv_inst, inst_id))
-                    # insert_insts[adv_inst] = inst_id
                 continue
 
             if inst.n_operand == 2:
-                if inst.type == BsInstType.ADVANCE:
+                if isinstance(inst, BsAdvance):
                     if first_adv_pos == -1:
                         first_adv_pos = inst_id
-                    # This inst wiill be removed by remove_alias_pass.
-                    new_assign_inst = BsAssign((cast(BsAdvance, inst).operand1,), inst.ret)
+                    # This inst will be removed by remove_alias_pass.
+                    new_assign_inst = BsAssign((inst.operand1,), inst.ret)
                     new_insts[inst_id] = new_assign_inst
-                    advance_count = self.get_advance_count(cast(BsAdvance, inst).operand1)
-                    self.advance_count[ret_id] = advance_count + int(cast(BsAdvance, inst).operand2)
-                    self.advance_count_dyn[ret_id] = self.advance_count_dyn.get(
-                        cast(BsAdvance, inst).operand1
-                    ) or -1
-                else:
-                    is_result_or = False
-                    advance_count_operand1 = self.get_advance_count(inst.operand1) # pyright: ignore[reportUnknownMemberType, reportAttributeAccessIssue, reportUnknownArgumentType, reportIndexIssue]
-                    advance_count_operand2 = self.get_advance_count(inst.operand2) # pyright: ignore[reportUnknownArgumentType, reportUnknownMemberType, reportAttributeAccessIssue]
-                    advance_count_operand1_dyn = self.advance_count_dyn.get(
-                        inst.operand1 # type: ignore
+                    advance_count = self.get_advance_count(inst.operand1)
+                    self.advance_count[ret_id] = advance_count + int(inst.operand2)
+                    self.advance_count_dyn[ret_id] = (
+                        self.advance_count_dyn.get(inst.operand1) or -1
                     )
-                    # advance_count_operand2_dyn = self.advance_count_dyn.get(
-                    #    inst.operand2 # type: ignore
-                    # )
+                elif isinstance(inst, BinaryIntInst):
+                    is_result_or = False
+                    op1 = inst.operand1
+                    op2 = inst.operand2
+                    advance_count_operand1 = self.get_advance_count(op1)
+                    advance_count_operand2 = self.get_advance_count(op2)
+                    advance_count_operand1_dyn = self.advance_count_dyn.get(op1)
 
                     # The two operands should have the same advance count
-                    align_operand: int = -1
+                    align_operand_val: int | tuple[int, ...]
+                    align_to_operand_val: int | tuple[int, ...]
                     if advance_count_operand1 > advance_count_operand2:
-                        align_operand: int = inst.operand2 # type: ignore
-                        align_to_operand = inst.operand1 # type: ignore
+                        align_operand_val = op2
+                        align_to_operand_val = op1
                     elif advance_count_operand1 < advance_count_operand2:
-                        align_operand: int = inst.operand1 # type: ignore
-                        align_to_operand = inst.operand2 # type: ignore
+                        align_operand_val = op1
+                        align_to_operand_val = op2
                     else:
                         new_insts[inst_id].comment = (
                             f"{var_name_map[ret_id]}:{self.get_advance_count(ret_id)}"
                         )
                         self.advance_count[ret_id] = advance_count_operand1
-                        self.advance_count_dyn[ret_id] = self.advance_count_dyn.get(
-                            inst.operand1 # type: ignore
-                        ) or -1
+                        self.advance_count_dyn[ret_id] = (
+                            self.advance_count_dyn.get(op1) or -1
+                        )
                         continue
+
+                    assert isinstance(align_operand_val, int)
+                    assert isinstance(align_to_operand_val, int)
+                    align_operand = align_operand_val
+                    align_to_operand = align_to_operand_val
 
                     # align_operand wait to be stored in memory in group of `cc_advance_max_num`
                     # Only cc_stream can be preloaded in group.
                     pre_load = False
-                    # print(f"align {var_name_map[align_operand]} to {var_name_map[align_to_operand]}., {advance_count_operand1}, {advance_count_operand2}, accum_adv_num = {accum_adv_num}")
                     if var_name_map[align_operand].startswith("CC__"):
-                        pre_load = True  
+                        pre_load = True
 
                     # Replace right shift inst to left shift inst.
                     offset = abs(advance_count_operand1 - advance_count_operand2)
@@ -242,36 +272,32 @@ class cc_advance_pass:
                         try_num += 1
                         new_ret_name = new_ret_name + "_" + str(try_num)
                     new_ret_id = self.add_new_var(var_name_map, new_ret_name)
-                    new_inst_adv = BsAdvance((align_operand, offset), new_ret_id) # pyright: ignore[reportUnknownArgumentType]
-                    # new_inst_adv.dymatic_offset = True
+                    new_inst_adv = BsAdvance((align_operand, offset), new_ret_id)
                     if pre_load:
                         if (
                             cfg.GLOBAL_CONFIG["pass_cc_advanced_merge_cc"]
                             and align_operand in adv_var_stored
                         ):
-                            shared_adv_mem_id = adv_var_stored.index(align_operand) + 1 # pyright: ignore[reportUnknownArgumentType]
+                            shared_adv_mem_id = adv_var_stored.index(align_operand) + 1
                         else:
-                            adv_var_stored.append(align_operand) # pyright: ignore[reportUnknownArgumentType]
+                            adv_var_stored.append(align_operand)
                             accum_adv_num += 1
                             shared_adv_mem_id = accum_adv_num
                         new_inst_adv.shared_adv_mem_offset = (
                             f"{shared_adv_mem_id} * {block_size}"
                         )
                         if inst.type == BsInstType.OR:
-                            # new_inst_adv.operation = "BSRollLeftFunction"
                             new_inst_adv.operation = "BSAdvanceLeftFunction"
-                            # raise NotImplementedError()
                         else:
                             new_inst_adv.operation = "BSAdvanceLeftFunction"
-                            # new_inst_adv.operation = "BSAdvanceLeftFunctionSync"
                     else:
-                        new_inst_adv.shared_adv_mem_offset = f"0"
+                        new_inst_adv.shared_adv_mem_offset = "0"
                         if inst.type == BsInstType.OR:
                             # Result OR.
                             # Because we can only do block roll left shift here,
                             # We do block adv right shift to align the variable
                             # with longer advance count to the variable with shorter advance count.
-                            # So we won't lost bit.
+                            # So we won't lose bit.
                             advance_count_operand1, advance_count_operand2 = (
                                 advance_count_operand2,
                                 advance_count_operand1,
@@ -287,25 +313,12 @@ class cc_advance_pass:
                                 new_ret_name = new_ret_name + "_" + str(try_num)
                             new_ret_id = self.add_new_var(var_name_map, new_ret_name)
                             new_inst_adv = BsAdvance(
-                                (cast(int, align_to_operand), offset), new_ret_id
+                                (align_to_operand, offset), new_ret_id
                             )
                             new_inst_adv.operation = "BSAdvanceRightFunctionSync"
                             is_result_or = True
-                            # new_inst_adv.operation = "BSAdvanceLeftFunctionSync"
                         else:
                             new_inst_adv.operation = "BSAdvanceLeftFunctionSync"
-                    # if inst.type == BsInstType.AND:
-                    #     new_inst_adv.operation = "BSAdvanceLeftFunction"
-                    # elif inst.type == BsInstType.OR:
-                    #     new_inst_adv.operation = "BSRollLeftFunction"
-                    # elif inst.type == BsInstType.MATCHSTAR:
-                    #     new_inst_adv.operation = "BSAdvanceLeftFunction"
-                    # elif inst.type == BsInstType.SCANTHRU:
-                    #     new_inst_adv.operation = "BSAdvanceLeftFunction"
-                    # elif inst.type == BsInstType.XOR:
-                    #     new_inst_adv.operation = "BSRollLeftFunction"
-                    # else:
-                    #     raise Exception(f"Unsupported operation: {inst.type}")
 
                     # Store the variable to be aligned in memory
                     if (
@@ -330,12 +343,14 @@ class cc_advance_pass:
 
                     insert_insts[new_inst_adv] = inst_id
                     # Update the operand of the original inst.
+                    target_inst = new_insts[inst_id]
+                    assert isinstance(target_inst, BinaryIntInst)
                     if advance_count_operand1 > advance_count_operand2:
-                        new_insts[inst_id].operand2 = new_ret_id # pyright: ignore[reportAttributeAccessIssue]
-                        new_insts[inst_id].operands = (new_insts[inst_id].operands[0], new_ret_id) # pyright: ignore[reportAttributeAccessIssue]
+                        target_inst.operand2 = new_ret_id
+                        target_inst.operands = (target_inst.operands[0], new_ret_id)
                     elif advance_count_operand1 < advance_count_operand2:
-                        new_insts[inst_id].operand1 = new_ret_id # pyright: ignore[reportAttributeAccessIssue]
-                        new_insts[inst_id].operands = (new_ret_id, new_insts[inst_id].operands[1]) # pyright: ignore[reportGeneralTypeIssues, reportAttributeAccessIssue]
+                        target_inst.operand1 = new_ret_id
+                        target_inst.operands = (new_ret_id, target_inst.operands[1])
                     if is_result_or:
                         self.advance_count[ret_id] = min(
                             advance_count_operand1, advance_count_operand2
@@ -346,22 +361,22 @@ class cc_advance_pass:
                         )
                     self.advance_count_dyn[ret_id] = advance_count_operand1_dyn or -1
 
-            else:
+            elif isinstance(inst, UnaryIntInst):
                 # Same advance count for the output variable.
-                self.advance_count[ret_id] = self.get_advance_count(inst.operand1) # type: ignore
-                self.advance_count_dyn[ret_id] = self.advance_count_dyn.get(
-                    inst.operand1 # type: ignore
-                ) or -1
+                unary_op = inst.operand1
+                assert isinstance(unary_op, (int, tuple))
+                self.advance_count[ret_id] = self.get_advance_count(unary_op)
+                self.advance_count_dyn[ret_id] = (
+                    self.advance_count_dyn.get(unary_op) or -1
+                )
 
             new_insts[inst_id].comment = (
                 f"{var_name_map[ret_id]}:{self.advance_count[ret_id]}, {self.advance_count_dyn.get(ret_id)}"
             )
-            # advance_cound = self.get_advance_count(ret_id)
-            # comment += f" -> {advance_cound}"
 
         # Last group
         if accum_adv_num != 0:
-            # Insert memory store for previous `cc_advance_max_num` advance inst at  first_adv_pos.
+            # Insert memory store for previous `cc_advance_max_num` advance inst at first_adv_pos.
             new_sync_inst_str = BsStr(("__syncthreads();",))
             insert_insts[new_sync_inst_str] = first_adv_pos
             if first_adv_pos == -1:
@@ -370,8 +385,8 @@ class cc_advance_pass:
                 align_operand_name = var_name_map[adv_var]
                 new_inst_str = BsStr(
                     (
-                        f"advance_memory[{adv_var_id + 1} * {block_size} + threadIdx.x] = {align_operand_name};" # pyright: ignore[reportPossiblyUnboundVariable]
-                    ,)
+                        f"advance_memory[{adv_var_id + 1} * {block_size} + threadIdx.x] = {align_operand_name};",
+                    )
                 )
                 insert_insts[new_inst_str] = first_adv_pos
             new_sync_inst_str = BsStr(("__syncthreads();",))
@@ -400,7 +415,9 @@ class cc_advance_pass:
             insts_break_group.append(insts_break)
         return insts_break_group
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...],str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
+    def run(
+        self, insts: list[BsInst], var_name_map: VarNameMap
+    ) -> tuple[list[BsInst], VarNameMap]:
         new_insts: list[BsInst] = []
         insts_subgraphs = self.break_insts(insts)
         if len(insts_subgraphs) != 1:

@@ -7,3 +7,14 @@ from .graph_break import graph_break_pass
 from .inst_stats import inst_stats_pass
 
 from .pass_manager import PassManager
+
+__all__ = [
+    "PassManager",
+    "cc_advance_pass",
+    "free_intermediate_tensor_pass",
+    "graph_break_pass",
+    "inst_stats_pass",
+    "print_computation_graph_pass",
+    "remove_alias_pass",
+    "short_circuit_pass",
+]

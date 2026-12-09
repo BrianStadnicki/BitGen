@@ -2,9 +2,9 @@ from .inst import BsInst, BsInstType
 
 
 class BsGraphBreak(BsInst):
-    def __init__(self, operands: tuple[None] = (None,), ret: int = -1):
+    def __init__(self, operands: tuple[None] = (None,), ret: int = -1) -> None:
         super().__init__(BsInstType.GRAPHBREAK, operands, ret)
-        self.n_operand = 00
+        self.n_operand = 0
         self.ret = ret
         self.operation = "bs_graph_break"
 

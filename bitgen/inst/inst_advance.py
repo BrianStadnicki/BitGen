@@ -1,32 +1,34 @@
+from typing import Literal
+
 from .inst import BsInst, BsInstType
 
 
 class BsAdvance(BsInst):
-    def __init__(self, operands: tuple[int, int], ret: int = 0):
+    def __init__(self, operands: tuple[int, int], ret: int = 0) -> None:
         super().__init__(BsInstType.ADVANCE, operands, ret)
         self.operation = "BSAdvanceRightFunctionSync"
         self.n_operand = 2
-        self.operand1 = operands[0]
-        self.operand2 = int(operands[1])
-        self.dymatic_offset = None
+        self.operand1: int = operands[0]
+        self.operand2: int = int(operands[1])
+        self.dymatic_offset: str | None = None
         self.ret = ret
-        self.shared_adv_mem_offset = f"0"
+        self.shared_adv_mem_offset: str = "0"
 
-    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
+    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.operand2
         code = f"{indent}{ret} = {self.operation}({operand1}, {operand2})"
         return code
 
-    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.operand2
         code = f"{indent}{ret} = {self.operation}({operand1}, {operand2})"
         return code
 
-    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         ret = self.get_var_name(var_map, self.ret)
         operand1 = self.get_var_name(var_map, self.operand1)
         operand2 = self.operand2
@@ -35,13 +37,14 @@ class BsAdvance(BsInst):
             code += f" # {self.comment}"
         return code
 
-    def get_torch_module(self):
+    def get_torch_module(self) -> Literal["BSAdvance"]:
         return "BSAdvance"
 
-    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...],int] | None = None) -> str:
+    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:
         super().lower_to_cuda(var_map, indent, var_define_map)
         ret = self.get_var_name_cuda(var_map, self.ret)
         operand1 = self.get_var_name_cuda(var_map, self.operand1)
+        operand2: int | str
         if self.dymatic_offset:
             operand2 = f"{self.dymatic_offset} + {self.operand2}"
         else:

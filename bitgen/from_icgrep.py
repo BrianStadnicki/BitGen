@@ -1,9 +1,19 @@
 import json
+from typing import Any, Callable, Sequence
 
 from .bitparser import BitstreamParser
 from .codegen import create_generator
 from .bitstream import Bitstream
-from .passes import *
+from .inst import BsInst, VarNameMap
+from .passes import (
+    PassManager,
+    cc_advance_pass,
+    graph_break_pass,
+    inst_stats_pass,
+    print_computation_graph_pass,
+    remove_alias_pass,
+    short_circuit_pass,
+)
 from . import config as cfg
 from .tool.pcre2pablo import (
     pcre2pablo,
@@ -18,7 +28,6 @@ import argparse
 from colorama import Fore, Style
 import os
 import re
-import logging
 import importlib
 import sys
 import torch
@@ -27,59 +36,67 @@ from tqdm import tqdm
 import concurrent.futures
 import shutil
 
-def load_input_stream(input_path):
-   with open(input_path, "rb") as f:
+
+def load_input_stream(input_path: str) -> bytes:
+    with open(input_path, "rb") as f:
         input_stream = f.read()
         return input_stream
 
-def get_icgrep_time(output):
-    time = re.search(r"Time:\s*([\d.]+)\s*ms", output)
-    if time:
-        time = time.group(1)
+
+def get_icgrep_time(output: str) -> float:
+    match = re.search(r"Time:\s*([\d.]+)\s*ms", output)
+    if match:
+        time_str = match.group(1)
     else:
         raise Exception("Failed to get icgrep time.")
-    return float(time)
+    return float(time_str)
 
 
-def get_icgrep_count(output):
-        count = re.search(r"match_count\s*:\s*(\d+)", output)
-        if count:
-            count = count.group(1)
-        else:
-            raise Exception(f"Failed to get icgrep count.\noutput: {output}")
-        return int(count)
+def get_icgrep_count(output: str) -> int:
+    match = re.search(r"match_count\s*:\s*(\d+)", output)
+    if match:
+        count_str = match.group(1)
+    else:
+        raise Exception(f"Failed to get icgrep count.\noutput: {output}")
+    return int(count_str)
 
-def get_throughput(output):
-    throughput = re.search(r"Throughput:\s*([\d.]+)\s*MB/s", output)
-    if throughput:
-        throughput = throughput.group(1)
+
+def get_throughput(output: str) -> str:
+    match = re.search(r"Throughput:\s*([\d.]+)\s*MB/s", output)
+    if match:
+        throughput = match.group(1)
     else:
         raise Exception("Failed to get throughput.")
     return throughput
 
 
-def validation(regex, input_path, result, as_one_group=False):
+def validation(
+    regex: str | list[list[str]],
+    input_path: str,
+    result: Bitstream,
+    as_one_group: bool = False,
+) -> bool:
 
-    def validation_with_icgrep(regex, input_path, regex_from_file=False):
-        print(f"Run icgrep")
+    def validation_with_icgrep(
+        regex_arg: str, input_path_arg: str, regex_from_file: bool = False
+    ) -> int:
+        print("Run icgrep")
         if regex_from_file:
             icgrep_output = run_icgrep_from_file(
-                regex,
-                input_path,
+                regex_arg,
+                input_path_arg,
                 repeat=cfg.GLOBAL_CONFIG["repeat_input"],
                 input_size=cfg.GLOBAL_CONFIG["input_size"],
             )
         else:
             icgrep_output = run_icgrep(
-                regex,
-                input_path,
+                regex_arg,
+                input_path_arg,
                 repeat=cfg.GLOBAL_CONFIG["repeat_input"],
                 input_size=cfg.GLOBAL_CONFIG["input_size"],
             )
-        # print(f"icgrep_output: {icgrep_output.stdout}")
-        # print(f"icgrep_count: {icgrep_count}, icgrep_throughput: {icgrep_throughput}")
         icgrep_count = get_icgrep_count(icgrep_output.stdout)
-        icgrep_throughput = get_throughput(icgrep_output.stdout)
+        _ = get_throughput(icgrep_output.stdout)
         return icgrep_count
 
     multi_input = cfg.GLOBAL_CONFIG["multi_input"]
@@ -91,12 +108,12 @@ def validation(regex, input_path, result, as_one_group=False):
             regex_file_path = "/tmp/regex_group.txt"
             with open(regex_file_path, "w") as f:
                 f.write("\n".join(flattened_regex))
-            for multi_input_id in range(multi_input):
+            for _ in range(multi_input):
                 validation_count += validation_with_icgrep(
                     regex_file_path, input_path, regex_from_file=True
                 )
         else:
-            for multi_input_id in range(multi_input):
+            for _ in range(multi_input):
                 for regex_group in regex:
                     regex_file_path = "/tmp/regex_group.txt"
                     with open(regex_file_path, "w") as f:
@@ -106,8 +123,7 @@ def validation(regex, input_path, result, as_one_group=False):
                     )
     else:
         # Regex string
-        assert isinstance(regex, str)
-        for multi_input_id in range(multi_input):
+        for _ in range(multi_input):
             validation_count += validation_with_icgrep(
                 regex, input_path, regex_from_file=False
             )
@@ -123,15 +139,15 @@ def validation(regex, input_path, result, as_one_group=False):
         return True
 
 
-def run_passes(insts, var_name_map):
+def run_passes(insts: list[BsInst], var_name_map: VarNameMap) -> list[BsInst]:
     pm = PassManager()
     pm.add_pass(
         print_computation_graph_pass(save_path="computation_graph_0.pdf"),
-        enabled=cfg.GLOBAL_CONFIG["pass_print_graph"],
+        enabled=bool(cfg.GLOBAL_CONFIG["pass_print_graph"]),
     )
     pm.add_pass(
         cc_advance_pass(),
-        enabled=cfg.GLOBAL_CONFIG["pass_cc_advanced"],
+        enabled=bool(cfg.GLOBAL_CONFIG["pass_cc_advanced"]),
     )
     pm.add_pass(
         remove_alias_pass(),
@@ -139,20 +155,12 @@ def run_passes(insts, var_name_map):
     )
     pm.add_pass(
         print_computation_graph_pass(save_path="computation_graph_1.pdf"),
-        enabled=cfg.GLOBAL_CONFIG["pass_print_graph"],
+        enabled=bool(cfg.GLOBAL_CONFIG["pass_print_graph"]),
     )
     pm.add_pass(
         short_circuit_pass(profile=False),
-        enabled=cfg.GLOBAL_CONFIG["pass_short_circuit"],
+        enabled=bool(cfg.GLOBAL_CONFIG["pass_short_circuit"]),
     )
-    # pm.add_pass(
-    #     pass_loop_peeling(),
-    #     enabled=cfg.GLOBAL_CONFIG["pass_loop_peeling"],
-    # )
-    # pm.add_pass(
-    #     free_intermediate_tensor_pass(),
-    #     enabled=cfg.GLOBAL_CONFIG["pass_free_intermediate_tensor"],
-    # )
     if cfg.GLOBAL_CONFIG["backend"] == "cuda":
         pm.add_pass(
             graph_break_pass(graph_break_type=cfg.GLOBAL_CONFIG["pass_graph_break"]),
@@ -160,7 +168,7 @@ def run_passes(insts, var_name_map):
         )
     pm.add_pass(
         inst_stats_pass(),
-        enabled=cfg.GLOBAL_CONFIG["pass_inst_stats"],
+        enabled=bool(cfg.GLOBAL_CONFIG["pass_inst_stats"]),
     )
 
     # pm.print_passes()
@@ -168,26 +176,36 @@ def run_passes(insts, var_name_map):
     return insts
 
 
-def init_kernel(regex_func_num, kernel_path, input_stream_tensor, basic_stream_tensor):
-    def get_attr(func_name, module):
+def init_kernel(
+    regex_func_num: int,
+    kernel_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None,
+) -> tuple[torch.Tensor | None, torch.Tensor | None, Any, Callable[..., Any], torch.Tensor | None]:
+    def get_attr(func_name: str, module: Any) -> Any:
         attr_list = func_name.split(".")
+        curr: Any = module
         for attr in attr_list:
-            module = getattr(module, attr)
-            if module is None:
+            curr = getattr(curr, attr)
+            if curr is None:
                 raise Exception(f"Attribute {attr} not found in {func_name}")
-        return module
+        return curr
+
     module_path = os.path.dirname(kernel_path)
     module_path = os.path.dirname(module_path)
     sys.path.insert(0, module_path)
-    if 'kernels' in sys.modules:
-        del sys.modules['kernels']
-    import kernels
+    if "kernels" in sys.modules:
+        del sys.modules["kernels"]
+    kernels = importlib.import_module("kernels")
     importlib.reload(kernels)
     kernel_name = os.path.basename(kernel_path).split(".")[0]
     importlib.reload(get_attr(kernel_name, kernels))
     print(f"Inited kernel: {kernel_name}")
     kernel_init_func_name = f"{kernel_name}.init_kernel"
-    kernel_init_func = get_attr(kernel_init_func_name, kernels)
+    kernel_init_func: Callable[
+        [int, torch.Tensor, torch.Tensor | None, cfg.Config],
+        tuple[torch.Tensor | None, torch.Tensor | None, Any, Callable[..., Any], torch.Tensor | None],
+    ] = get_attr(kernel_init_func_name, kernels)
 
     result, tmp_streams, kernel_handle, kernel, dyn_stats = kernel_init_func(
         regex_func_num, input_stream_tensor, basic_stream_tensor, cfg.GLOBAL_CONFIG
@@ -195,7 +213,7 @@ def init_kernel(regex_func_num, kernel_path, input_stream_tensor, basic_stream_t
     return result, tmp_streams, kernel_handle, kernel, dyn_stats
 
 
-def create_symbolic_link_to_code():
+def create_symbolic_link_to_code() -> None:
     symlink_name = "generated_code"
     if os.path.islink(symlink_name):
         os.unlink(symlink_name)
@@ -204,17 +222,18 @@ def create_symbolic_link_to_code():
             f"Cannot create symbolic link because '{symlink_name}' is a regular file or directory."
         )
     __cached_module_path = cfg.GLOBAL_CONFIG["__cached_module_path"]
-    assert __cached_module_path is not None
     os.symlink(__cached_module_path, symlink_name)
 
 
 def run_kernels(
-    kernels,
-    input_stream_tensor,
-    basic_stream_tensor=None,
-    results=None,
-    cuda_streams=None,
-):
+    kernels: Sequence[Callable[[torch.Tensor | None, torch.Tensor], Any]],
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None = None,
+    results: Sequence[torch.Tensor] | None = None,
+    cuda_streams: Sequence[torch.cuda.Stream] | None = None,
+) -> None:
+    assert results is not None
+    assert cuda_streams is not None
     with torch.no_grad():
         for idx in range(len(kernels)):
             with torch.cuda.stream(cuda_streams[idx]):
@@ -222,12 +241,12 @@ def run_kernels(
 
 
 def pablo2kernel(
-    pablo_regex,
-    pablo_path,
-    input_path,
-    input_stream_tensor,
-    basic_stream_tensor=None,
-):
+    pablo_regex: str,
+    pablo_path: str,
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None = None,
+) -> str:
     # Parse Pablo to instruction
     parser = BitstreamParser()
     insts = parser.parse_file(pablo_path)
@@ -235,7 +254,6 @@ def pablo2kernel(
 
     # Generate kernel code from instruction
     backend_type = cfg.GLOBAL_CONFIG["backend"]
-    # backend_type = "torch"
     print(f"Backend: {backend_type}")
     Gen = create_generator(backend_type)
     gen = Gen([insts], [parser.var_name_map], regex_list=[[pablo_regex]])
@@ -248,20 +266,19 @@ def pablo2kernel(
 
 
 def pablo_list2kernel(
-    pablo_regexes,
-    pablo_paths,
-    input_path,
-    input_stream_tensor,
-    basic_stream_tensor=None,
-):
+    pablo_regexes: list[list[str] | None],
+    pablo_paths: list[str | None],
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None = None,
+) -> str:
     # pablo to IR
-    insts_list = []
-    var_name_map_list: list[dict[int,str]] = []
+    insts_list: list[list[BsInst]] = []
+    var_name_map_list: list[VarNameMap] = []
     parallel_pablo2kernel = False
     if not cfg.GLOBAL_CONFIG["use_cached_code"]:
-        assert isinstance(pablo_paths, list)
         # Parse Pablo to instruction
-        def compile_pablo(pablo_id, pablo_path):
+        def compile_pablo(pablo_id: int, pablo_path: str) -> tuple[list[BsInst], VarNameMap]:
             try:
                 MyLogger.debug(f"[Compilation] Parse Pablo {pablo_id}: {pablo_path}")
                 parser = BitstreamParser()
@@ -275,28 +292,13 @@ def pablo_list2kernel(
 
         if parallel_pablo2kernel:
             raise NotImplementedError("Parallel pablo2kernel is not supported.")
-            with concurrent.futures.ThreadPoolExecutor() as executor:
-                # Submit tasks to the executor
-                futures = {
-                    executor.submit(compile_pablo, pablo_id, pablo_path): pablo_id
-                    for pablo_id, pablo_path in enumerate(pablo_paths)
-                }
-                for future in tqdm(
-                    concurrent.futures.as_completed(futures),
-                    total=len(futures),
-                    desc="Compiling",
-                ):
-                    pablo_id = futures[future]
-                    result = future.result()
-                    if result:
-                        insts_list.append(result[0])
-                        var_name_map_list.append(result[1])
         else:
             for pablo_id, pablo_path in tqdm(
                 enumerate(pablo_paths),
                 total=len(pablo_paths),
                 desc="Compiling",
             ):
+                assert pablo_path is not None
                 result = compile_pablo(pablo_id, pablo_path)
                 insts_list.append(result[0])
                 var_name_map_list.append(result[1])
@@ -305,7 +307,12 @@ def pablo_list2kernel(
     backend_type = cfg.GLOBAL_CONFIG["backend"]
     print(f"Backend: {backend_type}")
     Gen = create_generator(backend_type)
-    gen = Gen(insts_list, var_name_map_list, regex_list=pablo_regexes)
+    regex_groups: list[list[str]] = [rg for rg in pablo_regexes if rg is not None]
+    gen = Gen(
+        insts_list,
+        var_name_map_list,
+        regex_list=regex_groups if regex_groups else None,
+    )
     create_symbolic_link_to_code()
     kernel_path = gen.lower(input_path=input_path)
     # For debug, create symbolic link to the cache file
@@ -313,25 +320,26 @@ def pablo_list2kernel(
     return kernel_path
 
 
-def init_cached_path():
+def init_cached_path() -> None:
     # Same cached path in one run
     # e.g. .cache_bitgen/bitgen_code_2021_0713_123456
     if cfg.GLOBAL_CONFIG["__cached_path"] == "":
         if cfg.GLOBAL_CONFIG["use_cached_code"]:
             # select last one
-            __cached_path = os.listdir(
-                os.path.join(cfg.GLOBAL_CONFIG["cache_dir"]))
-            __cached_path = sorted(__cached_path)[-1]
+            cached_dirs = os.listdir(
+                os.path.join(cfg.GLOBAL_CONFIG["cache_dir"])
+            )
+            cached_name = sorted(cached_dirs)[-1]
         else:
             format_date = datetime.now().strftime("%Y_%m%d_%H%M%S")
-            __cached_path = f"bitgen_code_{format_date}"
+            cached_name = f"bitgen_code_{format_date}"
         __cached_path = os.path.join(
-            cfg.GLOBAL_CONFIG["cache_dir"], __cached_path
+            cfg.GLOBAL_CONFIG["cache_dir"], cached_name
         )
         cfg.GLOBAL_CONFIG["__cached_path"] = __cached_path
 
 
-def init_cached_module_path():
+def init_cached_module_path() -> None:
     # Different cached module path for different regex in one run
     # e.g. .cache_bitgen/bitgen_code_2021_0713_123456/code, .cache_bitgen/bitgen_code_2021_0713_123456/code_1
     __cached_path = cfg.GLOBAL_CONFIG["__cached_path"]
@@ -350,11 +358,11 @@ def init_cached_module_path():
 
 
 def compile_regex(
-    regex_str,
-    input_path,
-    input_stream_tensor,
-    basic_stream_tensor=None,
-):
+    regex_str: str,
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None = None,
+) -> str:
     # Code will generate in $cache_dir/$__cached_path/$__cached_module_path/kernels/
     # for example: .cache_bitgen/bitgen_code_2021_0713_123456/code/kernels_1/kernel_0.py
     init_cached_path()
@@ -374,7 +382,8 @@ def compile_regex(
 
     # Cache pablo file
     cache_pablo_path = os.path.join(
-        os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"])
+        os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"]
+    )
     os.makedirs(
         cache_pablo_path,
         exist_ok=True,
@@ -387,12 +396,13 @@ def compile_regex(
     print(f"Kernel path: {kernel_path}")
     return kernel_path
 
+
 def compile_xml(
-    regex_str,
-    input_path,
-    input_stream_tensor,
-    basic_stream_tensor=None,
-):
+    regex_str: str,
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None = None,
+) -> str:
     init_cached_path()
     init_cached_module_path()
 
@@ -424,7 +434,8 @@ def compile_xml(
     print(f"Kernel path: {kernel_path}")
     return kernel_path
 
-def compile_regex_group(regex_group_id, regex_group):
+
+def compile_regex_group(regex_group_id: int, regex_group: list[str]) -> str | None:
     # MyLogger.debug(f"Compile regex group: {regex_group_id}")
     pablo_path = f"/tmp/code_{regex_group_id}.pablo"
     regex_group_file = f"/tmp/regex_group_{regex_group_id}.txt"
@@ -444,11 +455,11 @@ def compile_regex_group(regex_group_id, regex_group):
 
 
 def compile_regex_group_list(
-    regex_group_list,
-    input_path,
-    input_stream_tensor,
-    basic_stream_tensor=None,
-):
+    regex_group_list: list[list[str]],
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None = None,
+) -> str | None:
     # Code will generate in $cache_dir/$__cached_path/$__cached_module_path/kernels/
     # for example: .cache_bitgen/bitgen_code_2021_0713_123456/code/kernels_1/kernel_0.py
     init_cached_path()
@@ -464,12 +475,12 @@ def compile_regex_group_list(
     with open(regex_file, "w", encoding="utf-8") as f:
         json.dump(regex_group_list, f, ensure_ascii=False, indent=4)
 
-    if cfg.GLOBAL_CONFIG["only_output_groupings"] == True:
-        return
+    if cfg.GLOBAL_CONFIG["only_output_groupings"] is True:
+        return None
 
     #  Compile regex group list
-    pablo_paths = [None] * len(regex_group_list)
-    pablo_regexes = [None] * len(regex_group_list)
+    pablo_paths: list[str | None] = [None] * len(regex_group_list)
+    pablo_regexes: list[list[str] | None] = [None] * len(regex_group_list)
     print("pcrefile2pablo")
 
     parallel = cfg.GLOBAL_CONFIG["parallel_compile_parabix"]
@@ -529,56 +540,41 @@ def compile_regex_group_list(
             exist_ok=True,
         )
         for pablo_path in pablo_paths:
-            shutil.copy(
-                pablo_path,
-                os.path.join(cache_pablo_path, os.path.basename(pablo_path)),
-            )
+            if pablo_path is not None:
+                shutil.copy(
+                    pablo_path,
+                    os.path.join(cache_pablo_path, os.path.basename(pablo_path)),
+                )
 
     print(f"Kernel path: {kernel_path}")
     return kernel_path
 
 
 def run_regex_kernel(
-    kernel_path,
-    regex,
-    input_path,
-    input_stream_tensor,
-    basic_stream_tensor=None,
-):
+    kernel_path: str,
+    regex: str | list[list[str]],
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None = None,
+) -> None:
     # Get kernel
     if isinstance(regex, list):
         regex_func_num = len(regex)
-    elif isinstance(regex, str):
-        regex_func_num = 1
     else:
-        raise Exception("Invalid regex type.")
+        regex_func_num = 1
     result, tmp_streams, kernel_handle, kernel, dyn_stats = init_kernel(
         regex_func_num, kernel_path, input_stream_tensor, basic_stream_tensor
     )
 
-    def reset_tensor(result, tmp_streams):
-        if result is not None:
-            result.zero_()
-        if tmp_streams is not None:
-            tmp_streams.zero_()
+    def reset_tensor(
+        res: torch.Tensor | None, tmp: torch.Tensor | None
+    ) -> None:
+        if res is not None:
+            res.zero_()
+        if tmp is not None:
+            tmp.zero_()
         torch.cuda.empty_cache()
         torch.cuda.synchronize()
-
-    # print(kernel.output())
-
-    # x = torch._dynamo.explain(kernel)(basic_stream_tensor)
-    # print("break_reasons", x.break_reasons)
-    # print("graph_break_count", x.graph_break_count)
-    # print("graph_count", x.graph_count)
-    # print("op_count", x.op_count)
-    # # print("ops_per_graph", x.ops_per_graph)
-    # # print("out_guards", x.out_guards)
-    # print("compile_times", x.compile_times)
-
-    # from .template.template_torch import print_ts_as_bs
-    # print_ts_as_bs(input_stream_tensor[0][0], msg="input:")
-    # for i in range(8):
-    #     print_ts_as_bs(basic_stream_tensor[0][0][i], msg=f"basis[{i}]:")
 
     # Warm up
     warmup_iters = cfg.GLOBAL_CONFIG["warmup_iters"]
@@ -589,11 +585,12 @@ def run_regex_kernel(
         for exe_iter in range(warmup_iters + exec_iters):
             reset_tensor(result, tmp_streams)
             if exe_iter < warmup_iters:
-                r = kernel(basic_stream_tensor)
+                _ = kernel(basic_stream_tensor)
             else:
                 with global_timer.time("run_regex"):
-                    r = kernel(basic_stream_tensor)
+                    _ = kernel(basic_stream_tensor)
 
+    assert basic_stream_tensor is not None
     input_size = (
         basic_stream_tensor.numel() * basic_stream_tensor.element_size() / 1024 / 1024
     )  # MB
@@ -603,33 +600,29 @@ def run_regex_kernel(
     global_timer.append_data("run_regex", "throughput", throughput)
     # Validation
     if cfg.GLOBAL_CONFIG["validation"]:
-        print(f"Validation")
+        print("Validation")
         # Result
         reset_tensor(result, tmp_streams)
         if cfg.GLOBAL_CONFIG["backend"] == "cuda":
             kernel(basic_stream_tensor)
         else:
             result = kernel(basic_stream_tensor)
+        assert result is not None
         bs_result = Bitstream(result.cpu().numpy())
-        # bs_result.save(
-        #     os.path.join(os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"), "kernels/result.txt"]
-        # )
         result_count = bs_result.get_count()
 
         print("{:<32}{}".format("Result_bs: ", bs_result))
         print(f"Count bs: {result_count}")
         for nz_id, nz in enumerate(bs_result.get_count_array()):
             print(f"Count array {nz_id}: {nz}")
-        # print(f"Nonzero positions: {result.get_nonzero_positions()}, length: {len(result.data)}")
         global_timer.append_data("run_regex", "count", result_count)
         if regex == "xml_parser":
             pass
         else:
             pass_check = validation(regex, input_path, bs_result, as_one_group=True)
             global_timer.append_data("run_regex", "check", pass_check)
-            # if not pass_check:
-            #     raise Exception("Validation failed.")
     if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
+        assert dyn_stats is not None
         iter_num = dyn_stats[..., :1]
         dyn_offset_num = dyn_stats[..., 1:]
         print("iter_num:", iter_num.shape, iter_num.sum().item())
@@ -676,4 +669,6 @@ if __name__ == "__main__":
     # run_regex_file(regexes_file, input_path,,input_stream, args.r)
 
     regex = "apple"
-    count = run_regex(regex, input_path, input_stream)
+    input_tensor = torch.frombuffer(bytearray(input_stream), dtype=torch.uint8)
+    compiled_kernel_path = compile_regex(regex, input_path, input_tensor)
+    run_regex_kernel(compiled_kernel_path, regex, input_path, input_tensor)

@@ -1,13 +1,15 @@
+from typing import Literal
+
 from .inst import BsInst, BsInstType
 from ..cc_parser import Parser
 
 
 class BsMatch(BsInst):
-    def __init__(self, operands: tuple[int,str], ret: int = 0):
+    def __init__(self, operands: tuple[int, str], ret: int = 0) -> None:
         super().__init__(BsInstType.MATCH, operands, ret)
         self.n_operand = 2
-        self.operand1 = operands[0]
-        self.operand2 = operands[1]
+        self.operand1: int = operands[0]
+        self.operand2: str = operands[1]
         self.ret = ret
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
@@ -36,7 +38,7 @@ class BsMatch(BsInst):
             code += f" # {self.comment}"
         return code
     
-    def get_torch_module(self):
+    def get_torch_module(self) -> Literal["BSMatch"]:
         return "BSMatch"
     
 
@@ -50,8 +52,8 @@ class BsMatch(BsInst):
         codes: list[str] = []
         parser = Parser()
         parser.parse_symbol_set(operand2)
-        symbolset = [hex(num) for num in parser.column]
-        symbolset = "{" + ", ".join(symbolset) + "}"
+        symbolset_list = [hex(num) for num in parser.column]
+        symbolset = "{" + ", ".join(symbolset_list) + "}"
         codes.append(f"{indent}const {self.ret_type}symbolset_{ret}[] = {symbolset};")
         codes.append(      
             f"{indent}{self.ret_type}{ret} = {operation}({operand1}, ((bit_id + 32U >= n_char && bit_id < n_char) ? (n_char - bit_id) : 32), symbolset_{ret});"

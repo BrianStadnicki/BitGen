@@ -1,16 +1,12 @@
+from io import TextIOWrapper
 from itertools import chain
-from typing import cast
 
-from bitgen.inst.inst_block_while import BsWhile
-from bitgen.inst.inst_block import BsBlock
-from bitgen.inst.inst import BsInst
-
+from ..inst import BsIf, BsInst, BsInstType, BsWhile, VarNameMap
 from .gen import Generator
-from ..inst import BsIf, BsInstType
 from .. import config as cfg
 
 
-inst_module_name_map = {
+inst_module_name_map: dict[BsInstType, str] = {
     BsInstType.AND: "BSAnd",
     BsInstType.OR: "BSOr",
     BsInstType.NOT: "BSNot",
@@ -30,7 +26,7 @@ inst_module_name_map = {
     BsInstType.STATE: "BSState",
 }
 
-inst_name_map = {
+inst_name_map: dict[BsInstType, str] = {
     BsInstType.AND: "and",
     BsInstType.OR: "or",
     BsInstType.NOT: "not",
@@ -53,45 +49,51 @@ inst_name_map = {
 
 class TorchGenerator(Generator):
 
-    def __init__(self, insts_list: dict[int | str,str], var_name_map_list: dict[int | str,str], regex_list: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        insts_list: list[list[BsInst]],
+        var_name_map_list: list[VarNameMap],
+        regex_list: list[list[str]] | list[str] | None = None,
+    ) -> None:
         super().__init__(insts_list, var_name_map_list, regex_list)
         if len(insts_list) > 1:
             raise NotImplementedError("TorchGenerator only supports one kernel")
-        self.torch_file_handler = None
+        self.torch_file_handler: TextIOWrapper | None = None
         self.module_map: dict[int, str] = {}  # inst_id -> module_name
         self.module_type_num_map: dict[BsInstType, int] = {}  # module_type -> number
         self.advance_count: dict[int, int] = {}  # var_id -> count
 
-    def close(self):
+    def close(self) -> None:
         if self.torch_file_handler is not None:
             self.torch_file_handler.close()
+            self.torch_file_handler = None
 
-    def __del__(self):
+    def __del__(self) -> None:
         self.close()
 
-    def add_module(self, inst_id: BsInstType, inst: BsInst, indent: str = ""):
-        if inst.type == BsInstType.IF:
-            self.lower_module(list(chain(cast(BsIf, inst).body_1.body)), indent)
-            if cast(BsIf, inst).body_2 is not None:
-                self.lower_module(list(chain(cast(BsBlock, cast(BsIf, inst).body_2).body)), indent)
+    def add_module(self, inst_id: int, inst: BsInst, indent: str = "") -> str:
+        if isinstance(inst, BsIf):
+            self.lower_module(list(chain(inst.body_1.body)), indent)
+            if inst.body_2 is not None:
+                self.lower_module(list(chain(inst.body_2.body)), indent)
             return ""
 
-        if inst.type == BsInstType.WHILE:
-            self.lower_module(list(chain(cast(BsWhile, inst).body.body)), indent)
+        if isinstance(inst, BsWhile):
+            self.lower_module(list(chain(inst.body.body)), indent)
             return ""
 
         if inst_id in self.module_map:
-            assert "module_name should not be generated twice"
+            assert False, "module_name should not be generated twice"
         if inst.type in self.module_type_num_map:
             self.module_type_num_map[inst.type] += 1
         else:
             self.module_type_num_map[inst.type] = 0
         module_number = self.module_type_num_map[inst.type]
         module_name = inst_name_map[inst.type] + "_" + str(module_number)
-        self.module_map[inst_id.value] = module_name
+        self.module_map[inst_id] = module_name
         return module_name
 
-    def lower_module(self, insts: list[BsInst] | None, indent: str = ""):
+    def lower_module(self, insts: list[BsInst] | None, indent: str = "") -> None:
         if insts is None or len(insts) == 0:
             return
         code_lines: list[str] = []
@@ -101,7 +103,7 @@ class TorchGenerator(Generator):
                 continue
             if inst.type not in inst_module_name_map:
                 continue
-            module_name = self.add_module(BsInstType(idx), inst, indent)
+            module_name = self.add_module(idx, inst, indent)
             if module_name == "":
                 continue
             inst.operation = "self." + module_name
@@ -114,17 +116,19 @@ class TorchGenerator(Generator):
         assert self.torch_file_handler is not None
         self.torch_file_handler.write("\n".join(code_lines))
 
-    def lower_insts(self, insts: list[BsInst] | None, indent: str = "") -> None:
+    def lower_insts_with_map(
+        self, insts: list[BsInst] | None, var_name_map: VarNameMap, indent: str = ""
+    ) -> None:
         if insts is None or len(insts) == 0:
             return
         code_lines: list[str] = []
         for inst in insts:
-            code_lines.append(inst.lower_to_torch(self.var_name_map_list, indent))
+            code_lines.append(inst.lower_to_torch(var_name_map, indent))
         code_lines.append("")
         assert self.torch_file_handler is not None
         self.torch_file_handler.write("\n".join(code_lines))
 
-    def lower_regex_function(self):
+    def lower_regex_function(self) -> None:
         for insts_id in range(len(self.insts_list)):
             insts = self.insts_list[insts_id]
             var_name_map = self.var_name_map_list[insts_id]
@@ -143,13 +147,12 @@ class TorchGenerator(Generator):
 
             string_define_2 = [
                 "",
-                # f"{indent}@mytimer(warmup_runs=3, runs=1)",
                 f"{indent}# @mem_profile",
                 f"{indent}def forward(self, basic_stream, result=None):",
                 "",
             ]
             self.torch_file_handler.write("\n".join(string_define_2))
-            self.lower_insts(insts, var_name_map, indent * 2)
+            self.lower_insts_with_map(insts, var_name_map, indent * 2)
 
             string_kernel_end = [
                 f"{indent}{indent}return bs_result\n",
@@ -157,7 +160,8 @@ class TorchGenerator(Generator):
             ]
             self.torch_file_handler.write("\n".join(string_kernel_end))
 
-    def lower_kernel(self):
+    def lower_kernel(self) -> None:
+        assert self.torch_file_handler is not None
         with open(
             "bitgen/template/template_torch.py", "r", encoding="utf-8"
         ) as f:
@@ -166,7 +170,7 @@ class TorchGenerator(Generator):
 
         self.lower_regex_function()
 
-    def lower(self, input_path=None):
+    def lower(self, input_path: str | None = None) -> str:
         # Initialize kernel file
         kerne_file_name = "kernel_0.py"
         kernel_file_path = self.get_kernel_path(kerne_file_name)
@@ -183,7 +187,8 @@ class TorchGenerator(Generator):
 
         return kernel_file_path
 
-    def lower_main(self, input_path):
+    def lower_main(self, input_path: str | None) -> None:
+        assert self.torch_file_handler is not None
         indent = "      "
         main_codes = [
             "if __name__ == '__main__':",
@@ -196,8 +201,6 @@ class TorchGenerator(Generator):
             f"{indent}{indent}input_stream_tensor = torch.ByteTensor(list(input_stream))",
             f"{indent}{indent}exec_kernel(input_stream_tensor=input_stream_tensor, basic_stream_tensor=None)",
             f"{indent}finally:",
-            # f"{indent}{indent}result_path = os.path.join(os.environ["BITGEN_ROOT"], "raw_results/ac")
-            # f"{indent}{indent}global_timer.save_to_file(result_path)",
             f"{indent}{indent}global_timer.display_timings()",
             f"{indent}{indent}global_timer.reset_timings()",
         ]

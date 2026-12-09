@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+import subprocess
 from typing import Any, cast
 
 from cuda.bindings import driver, nvrtc, nvjitlink
@@ -9,14 +11,13 @@ from cuda.bindings.driver import (
 )
 from cuda.bindings.runtime import (
     cudaGetDeviceProperties,
-    cudaKernelSetAttributeForDevice,
-    cudaFuncAttribute,
     cudaDeviceGetAttribute,
-    cudaDeviceAttr
+    cudaDeviceAttr,
 )
 
 import os
 import numpy as np
+from numpy.typing import NDArray
 import torch
 import time
 import concurrent.futures
@@ -27,7 +28,7 @@ from ...tool.command_tool import exe_command
 from ... import config as cfg
 
 
-def _cudaGetErrorEnum(error):
+def _cudaGetErrorEnum(error: Any) -> Any:
     if isinstance(error, driver.CUresult):
         err, name = driver.cuGetErrorName(error)
         return name if err == driver.CUresult.CUDA_SUCCESS else "<unknown>"
@@ -37,7 +38,7 @@ def _cudaGetErrorEnum(error):
         raise RuntimeError("Unknown error type: {}".format(error))
 
 
-def checkCudaErrors(result) -> Any | None:
+def checkCudaErrors(result: Sequence[Any]) -> Any:
     if result[0].value:
         raise RuntimeError(
             "CUDA error code={}({})".format(
@@ -53,20 +54,25 @@ def checkCudaErrors(result) -> Any | None:
 
 
 class CUDA_Kernel:
-    def __init__(self, code_path: str, kernel_name: str, parallel_compile=False):
-        self.code_path = code_path
-        self.code = None
-        self.cuDevice = None
-        self.module = None
-        self.context = None
-        self.stream = None
-        self.kernel_name = kernel_name
-        self.kernel = None
-        self.grid_size = None
-        self.block_size = None
-        self.parallel_compile = parallel_compile
+    def __init__(
+        self,
+        code_path: list[str] | str,
+        kernel_name: str,
+        parallel_compile: bool | int = False,
+    ) -> None:
+        self.code_path: list[str] | str = code_path
+        self.code: str | None = None
+        self.cuDevice: Any = None
+        self.module: Any = None
+        self.context: Any = None
+        self.stream: Any = None
+        self.kernel_name: str = kernel_name
+        self.kernel: Any = None
+        self.grid_size: tuple[int, int, int] | None = None
+        self.block_size: tuple[int, int, int] | None = None
+        self.parallel_compile: bool | int = parallel_compile
 
-    def init_single(self):
+    def init_single(self) -> None:
         # Initialize CUDA Driver API
         checkCudaErrors(driver.cuInit(0))
         # Retrieve handle for device 0
@@ -111,16 +117,12 @@ class CUDA_Kernel:
             b"--ptxas-options=-v",
             b"--time=-",
             b"--split-compile=16",
-            # b"--minimal",
-            # b"--relocatable-device-code=true",
-            # b"-G",
-            # b"-lineinfo",
         ]
         MyLogger.debug(f"[Compilation] Compilation options: {opts}")
 
         # Create program
-        headers = []
-        includeNames = []
+        headers: list[bytes] = []
+        includeNames: list[bytes] = []
         numHeaders = len(headers)
 
         assert isinstance(self.code_path, list) and len(self.code_path) == 1
@@ -164,9 +166,9 @@ class CUDA_Kernel:
         time_start = time.time()
         self.context = checkCudaErrors(driver.cuCtxCreate(0, self.cuDevice))
         # Load PTX as module data and retrieve function
-        ptx = np.char.array(ptx)
+        ptx_arr = np.char.array(ptx)
         # Note: Incompatible --gpu-architecture would be detected here
-        self.module = checkCudaErrors(driver.cuModuleLoadData(ptx.ctypes.data))
+        self.module = checkCudaErrors(driver.cuModuleLoadData(ptx_arr.ctypes.data))
         self.kernel = checkCudaErrors(
             driver.cuModuleGetFunction(self.module, self.kernel_name.encode("utf-8"))
         )
@@ -175,10 +177,12 @@ class CUDA_Kernel:
             f"[Compilation] Module loading time: {time_end - time_start:.2f}s"
         )
 
-    def parallel_compile_cmd(self, cmds):
+    def parallel_compile_cmd(
+        self, cmds: list[str]
+    ) -> list[tuple[int, subprocess.CompletedProcess[str]]]:
         with concurrent.futures.ThreadPoolExecutor() as executor:
             # Submit tasks to the executor
-            results = []
+            results: list[tuple[int, subprocess.CompletedProcess[str]]] = []
             check = True
             shell = False
             verbose = True
@@ -195,12 +199,16 @@ class CUDA_Kernel:
                 result = future.result()
                 if result:
                     results.append((cmd_id, result))
-                    # print("!!!!!!", result.stderr)
         return results
 
-    def gen_nvcc_cubin_cmds(self, code_path, compute_capability="86", use_lto=False):
-        cmds = []
-        cubin_paths = []
+    def gen_nvcc_cubin_cmds(
+        self,
+        code_paths: list[str],
+        compute_capability: str = "86",
+        use_lto: bool | int = False,
+    ) -> tuple[list[str], list[str]]:
+        cmds: list[str] = []
+        cubin_paths: list[str] = []
         if use_lto:
             compute_capability = f"lto_{compute_capability}"
             output_type = "fatbin"
@@ -208,25 +216,26 @@ class CUDA_Kernel:
             compute_capability = f"sm_{compute_capability}"
             output_type = "cubin"
         register_num = cfg.GLOBAL_CONFIG["cuda_register_num"]
-        cmd_template = f"nvcc -std=c++17 -O3 -use_fast_math --ptxas-options=-v -Xptxas -O3 -rdc=true -{output_type} -arch={compute_capability}"  # --ptxas-options=--register-usage-level=10
+        cmd_template = f"nvcc -std=c++17 -O3 -use_fast_math --ptxas-options=-v -Xptxas -O3 -rdc=true -{output_type} -arch={compute_capability}"
         if cfg.GLOBAL_CONFIG["cuda_register_usage_level"]:
             cmd_template += "-Xptxas=register-usage-level=10"
         if not use_lto:
             cmd_template += f" --maxrregcount={register_num}"
-        for i, code_path in enumerate(code_path):
-            root, _ = os.path.splitext(os.path.basename(code_path))
+        for _, single_code_path in enumerate(code_paths):
+            root, _ = os.path.splitext(os.path.basename(single_code_path))
             cubin_path = os.path.join(
-                os.path.dirname(code_path), "cubin", f"{root}.{output_type}"
+                os.path.dirname(single_code_path), "cubin", f"{root}.{output_type}"
             )
             os.makedirs(os.path.dirname(cubin_path), exist_ok=True)
-            cmd = f"{cmd_template} -o {cubin_path} {code_path}"
+            cmd = f"{cmd_template} -o {cubin_path} {single_code_path}"
             cmds.append(cmd)
             cubin_paths.append(cubin_path)
         return cmds, cubin_paths
 
-    def init_parallel(self):
+    def init_parallel(self) -> None:
+        assert isinstance(self.code_path, list)
         if self.parallel_compile:
-            assert isinstance(self.code_path, list) and len(self.code_path) >= 2
+            assert len(self.code_path) >= 2
 
         # Initialize CUDA Driver API
         checkCudaErrors(driver.cuInit(0))
@@ -250,9 +259,9 @@ class CUDA_Kernel:
             self.code_path, compute_capability=f"{major}{minor}", use_lto=use_lto
         )
 
-        MyLogger.info(f"[Compilation] Compiling CUDA code...")
+        MyLogger.info("[Compilation] Compiling CUDA code...")
         time_start = time.time()
-        results = self.parallel_compile_cmd(cmds)
+        _ = self.parallel_compile_cmd(cmds)
         time_end = time.time()
         MyLogger.info(f"[Compilation] Compilation time: {time_end - time_start:.2f}s")
 
@@ -266,11 +275,10 @@ class CUDA_Kernel:
 
         handle = nvjitlink.create(len(lopts), lopts)
 
-        MyLogger.info(f"[Compilation] Loading cubin files...")
+        MyLogger.info("[Compilation] Loading cubin files...")
         time_start = time.time()
         for cubin_path in cubin_paths:
             nvjitlink.add_file(handle, nvcc_output_type, cubin_path)
-            # print(f"Loading {cubin_path}")
         nvjitlink.complete(handle)
         time_end = time.time()
 
@@ -278,8 +286,6 @@ class CUDA_Kernel:
         print("cubinSize:", cubinSize)
         cubin = bytearray(cubinSize)
         nvjitlink.get_linked_cubin(handle, cubin)
-        # with open("linked.cubin", "wb") as f:
-        #     f.write(cubin)
         nvjitlink.destroy(handle)
         self.module = checkCudaErrors(driver.cuModuleLoadData(cubin))
         kernel_name = "KernelGenerated"
@@ -288,19 +294,21 @@ class CUDA_Kernel:
         )
         MyLogger.info(f"[Compilation] cubin loading time: {time_end - time_start:.2f}s")
 
-    def init(self):
+    def init(self) -> None:
         if self.parallel_compile:
             self.init_parallel()
         else:
             self.init_single()
 
-    def set_size(self, grid_size, block_size):
+    def set_size(
+        self, grid_size: tuple[int, int, int], block_size: tuple[int, int, int]
+    ) -> None:
         assert len(grid_size) == 3
         assert len(block_size) == 3
         self.grid_size = grid_size
         self.block_size = block_size
 
-    def kernel_info(self):
+    def kernel_info(self) -> None:
         if self.block_size:
             blocksize = self.block_size[0] * self.block_size[1] * self.block_size[2]
         else:
@@ -316,8 +324,6 @@ class CUDA_Kernel:
                 dynamicSMemSize=0,
             )
         )
-        # Information about the compute-device.
-        # https://nvidia.github.io/cuda-python/cuda-bindings/latest/module/runtime.html#cuda.bindings.runtime.cudaGetDeviceProperties
         cudaDeviceProp = checkCudaErrors(cudaGetDeviceProperties(self.cuDevice))
         print("CUDA device info:")
         print(f"    Device ame: {cudaDeviceProp.name}")
@@ -331,29 +337,21 @@ class CUDA_Kernel:
         )
         print(f"    Shared memory per block: {cudaDeviceProp.sharedMemPerBlock}")
         print(f"    L2 cache size: {cudaDeviceProp.l2CacheSize}")
-        # print(f"    Registers per block: {cudaDeviceProp.regsPerBlock}")
-        # print(f"    Warp size: {cudaDeviceProp.warpSize}")
-        # print(f"    Max threads per block: {cudaDeviceProp.maxThreadsPerBlock}")
-        # print(f"    Max threads per multiprocessor: {cudaDeviceProp.maxThreadsPerMultiProcessor}")
-        # print(f"    Max threads dim: {cudaDeviceProp.maxThreadsDim}")
-        # print(f"    Max grid size: {cudaDeviceProp.maxGridSize}")
         print(
             f"    Max threads per multiprocessor: {cudaDeviceProp.maxThreadsPerMultiProcessor}"
         )
         print(f"    Compute capability: {cudaDeviceProp.major}.{cudaDeviceProp.minor}")
 
-        # Information about a function
-        # https://nvidia.github.io/cuda-python/cuda-bindings/latest/module/driver.html#cuda.bindings.driver.cuFuncGetAttribute
-        func_max_thread_per_block = checkCudaErrors(
+        _func_max_thread_per_block = checkCudaErrors(
             cuFuncGetAttribute(CUfunction_attribute(0), self.kernel)
         )
         func_shared_size_bytes = checkCudaErrors(
             cuFuncGetAttribute(CUfunction_attribute(1), self.kernel)
         )
-        func_const_size_bytes = checkCudaErrors(
+        _func_const_size_bytes = checkCudaErrors(
             cuFuncGetAttribute(CUfunction_attribute(2), self.kernel)
         )
-        func_local_size_bytes = checkCudaErrors(
+        _func_local_size_bytes = checkCudaErrors(
             cuFuncGetAttribute(CUfunction_attribute(3), self.kernel)
         )
         func_num_regs = checkCudaErrors(
@@ -362,22 +360,18 @@ class CUDA_Kernel:
         func_ptx_version = checkCudaErrors(
             cuFuncGetAttribute(CUfunction_attribute(5), self.kernel)
         )
-        func_max_dynamic_shared_size_bytes = checkCudaErrors(
+        _func_max_dynamic_shared_size_bytes = checkCudaErrors(
             cuFuncGetAttribute(CUfunction_attribute(8), self.kernel)
         )
         func_occupancy = (maxActiveBlocks * blocksize / cudaDeviceProp.warpSize) / (
             cudaDeviceProp.maxThreadsPerMultiProcessor / cudaDeviceProp.warpSize
         )
-        print(f"CUDA kernel info:")
+        print("CUDA kernel info:")
         print(f"    Grid size: {self.grid_size}")
         print(f"    Block size: {self.block_size}")
         print(f"    PTX version: {func_ptx_version}")
         print(f"    Number of registers: {func_num_regs}")
-        # print(f"    Max threads per block: {func_max_thread_per_block}")
-        # print(f"    Max dynamic shared memory size (bytes): {func_max_dynamic_shared_size_bytes}")
         print(f"    Statically-allocated Shared memory size (bytes): {func_shared_size_bytes}")
-        # print(f"    Constant memory size (bytes): {func_const_size_bytes}")
-        # print(f"    Local memory size (bytes): {func_local_size_bytes}")
         print(
             f"    Theoretical cccupancy: {func_occupancy}",
             f"(blocksize={blocksize}, maxActiveBlocks={maxActiveBlocks}, maxThreadsPerMultiProcessor={cudaDeviceProp.maxThreadsPerMultiProcessor})",
@@ -402,15 +396,9 @@ class CUDA_Kernel:
                 0,
             )
             print("   Warning: Reset MaxDynamicSharedMemory")
-            # cudaKernelSetAttributeForDevice(
-            #     self.kernel,
-            #     cudaFuncAttribute(8),  # cudaFuncAttributeMaxDynamicSharedMemorySize
-            #     0,
-            #     self.cuDevice
-            # )
-        self.stream = checkCudaErrors(driver.cuStreamCreate(0))  # CU_STREAM_DEFAULT = 0, CU_STREAM_NON_BLOCKING = 1
+        self.stream = checkCudaErrors(driver.cuStreamCreate(0))
 
-    def free(self):
+    def free(self) -> None:
         if self.stream:
             checkCudaErrors(driver.cuStreamDestroy(self.stream))
         if self.module:
@@ -418,10 +406,9 @@ class CUDA_Kernel:
         if self.context:
             checkCudaErrors(driver.cuCtxDestroy(self.context))
 
-    # def __del__(self):
-    #     self.free()
-
-    def run(self, cuda_args):
+    def run(self, cuda_args: NDArray[np.uint64]) -> None:
+        assert self.grid_size is not None
+        assert self.block_size is not None
         checkCudaErrors(
             driver.cuLaunchKernel(
                 self.kernel,
@@ -441,6 +428,6 @@ class CUDA_Kernel:
 
 
 class CUDA_Args:
-    def __init__(self):
-        self.args = []  # Refer to the variable in cuda_args to not release the memory
-        self.kernel_args = []
+    def __init__(self) -> None:
+        self.args: list[tuple[NDArray[np.uint64], ...]] = []  # Refer to the variable in cuda_args to not release the memory
+        self.kernel_args: list[NDArray[np.uint64]] = []

@@ -1,32 +1,31 @@
-from typing import cast
+from __future__ import annotations
 
 import networkx as nx
 
-from bitgen.inst.inst_block_while import BsWhile
-
-from ..inst import BsInst, BsInstType
+from ..inst import BsInst, BsInstType, BsWhile, VarKey, VarNameMap
 
 
 def remove_empty_insts(insts: list[BsInst | None]) -> list[BsInst]:
-    return [inst for inst in insts if inst != None]
+    return [inst for inst in insts if inst is not None]
 
 
 def update_insts(insts: list[BsInst], insert_insts: dict[BsInst, int]) -> list[BsInst]:
     # Sort by inst_pos from last to first
-    insert_insts = {
-        k: v
-        for k, v in sorted(
-            insert_insts.items(),
-            key=lambda item: (-item[1], -(list(insert_insts.keys()).index(item[0]))),
-        )
+    keys_order = list(insert_insts.keys())
+
+    def _sort_key(item: tuple[BsInst, int]) -> tuple[int, int]:
+        return (-item[1], -keys_order.index(item[0]))
+
+    sorted_insert_insts = {
+        k: v for k, v in sorted(insert_insts.items(), key=_sort_key)
     }
-    for inst, inst_id in insert_insts.items():
+    for inst, inst_id in sorted_insert_insts.items():
         # print(f"insert {self.var_name_map[inst.ret]} at {inst_id}")
         insts.insert(inst_id, inst)
     return insts
 
 
-inst_name_map = {
+inst_name_map: dict[BsInstType, str] = {
     BsInstType.AND: "and",
     BsInstType.OR: "or",
     BsInstType.NOT: "not",
@@ -53,7 +52,7 @@ inst_name_map = {
 }
 
 
-def build_graph(insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]):# -> DiGraph:
+def build_graph(insts: list[BsInst], var_name_map: VarNameMap) -> nx.DiGraph[int]:
     G: nx.DiGraph[int] = nx.DiGraph()
 
     define_pos: dict[int, int] = {}  # var_id -> inst_id
@@ -70,13 +69,9 @@ def build_graph(insts: list[BsInst], var_name_map: dict[int | str | tuple[int, .
 
         G.add_node(inst_id, inst=inst, label=f"{inst_id}\n{inst_name_map[inst.type]}")
 
-        if inst.type == BsInstType.WHILE:
-            operand = cast(BsWhile, inst).condition
+        if isinstance(inst, BsWhile):
+            operand = inst.condition
             if operand in define_pos:
-                # print(f"add edge {define_pos[operand]} -> {inst_id}")
-                # if define_pos[operand] == inst_id:
-                #     print(inst)
-                #     raise Exception(f"Self loop detected: operand:{var_name_map[operand]} define at {inst_id}")
                 G.add_edge(
                     define_pos[operand],
                     inst_id,
@@ -86,22 +81,21 @@ def build_graph(insts: list[BsInst], var_name_map: dict[int | str | tuple[int, .
             for operand_id in range(inst.n_operand - 1, -1, -1):
                 if inst.type == BsInstType.ADVANCE and operand_id == 1:
                     continue
-                operand = inst.operands[operand_id]
-                assert isinstance(operand, int)
-                if operand in define_pos: 
+                op = inst.operands[operand_id]
+                assert isinstance(op, int)
+                if op in define_pos:
                     # Self-loop
-                    if define_pos[operand] == inst_id:
+                    if define_pos[op] == inst_id:
                         continue
                     # To reduce edges, those from non-AND nodes and between reachable nodes are omitted.
-                    if nx.has_path(G, define_pos[operand], inst_id):
-                        # print(f"Path exists between {define_pos[operand]} and {inst_id}")
+                    if nx.has_path(G, define_pos[op], inst_id):
                         if inst.type != BsInstType.AND:
                             continue
 
                     G.add_edge(
-                        define_pos[operand],
+                        define_pos[op],
                         inst_id,
-                        label=f"{var_name_map[operand]}",
+                        label=f"{var_name_map[op]}",
                     )
     return G
 
@@ -121,7 +115,7 @@ def break_insts(insts: list[BsInst]) -> list[list[BsInst]]:
     return insts_break_group
 
 
-def add_new_var(var_name_map: dict[int | str | tuple[int, ...], str], var_name: str) -> int | str | tuple[int, ...]:
+def add_new_var(var_name_map: VarNameMap, var_name: str) -> VarKey:
     # Found existing var_id
     if var_name in var_name_map.values():
         for var_id, name in var_name_map.items():
@@ -133,7 +127,7 @@ def add_new_var(var_name_map: dict[int | str | tuple[int, ...], str], var_name: 
     return new_var_id
 
 
-def get_var_by_name(var_name: str, var_name_map: dict[int | str | tuple[int, ...], str]) -> int | str | tuple[int, ...] | None:
+def get_var_by_name(var_name: str, var_name_map: VarNameMap) -> VarKey | None:
     for var in var_name_map:
         if var_name_map[var] == var_name:
             return var

@@ -1,15 +1,15 @@
 import argparse
 
 
-def str2prce(str):
-    prce = "/" + str + "/"
+def str2prce(text: str) -> str:
+    prce = "/" + text + "/"
     return prce
 
 
-def file2pcre(file, prce_file_path):
+def file2pcre(file: str, prce_file_path: str) -> str:
     with open(file, "r") as f:
         lines = f.readlines()
-    pcre_lines = []
+    pcre_lines: list[str] = []
     for line in lines:
         pcre_lines.append(str2prce(line.replace("\n", "")) + "\n")
     with open(prce_file_path, "w") as f:

@@ -1,13 +1,11 @@
 import argparse
 import os
-import sys
-import subprocess
-import shlex
 import random
-from colorama import Fore, Style
 from .command_tool import exe_command
 
-def select_regex(regexes, regex_num=-1, random_select=False):
+def select_regex(
+    regexes: list[str], regex_num: int = -1, random_select: bool = False
+) -> list[str]:
     if regex_num > 0:
         if random_select:
             print(
@@ -21,8 +19,8 @@ def select_regex(regexes, regex_num=-1, random_select=False):
     return regexes
 
 
-def read_pcre_from_pcre_file(pcre_file):
-    pcres = []
+def read_pcre_from_pcre_file(pcre_file: str) -> list[str]:
+    pcres: list[str] = []
     with open(pcre_file, "r") as f:
         lines = f.readlines()
         for line in lines:
@@ -32,7 +30,12 @@ def read_pcre_from_pcre_file(pcre_file):
     return pcres
 
 
-def pcre2anml(pcre, anml=None, regex_num=-1, random_select=False):
+def pcre2anml(
+    pcre: str,
+    anml: str | None = None,
+    regex_num: int = -1,
+    random_select: bool = False,
+) -> str:
     # bs_home_path = os.environ.get("BS_HOME")
     # if bs_home_path is None:
     #     print("BS_HOME environment variable not set.")

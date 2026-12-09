@@ -4,14 +4,14 @@ from itertools import chain
 
 class BsBlock(BsInst):
 
-    def __init__(self, operands: tuple[list[BsInst]], ret: int | tuple[int, ...] = 0, name: str = ""):
-        super().__init__(BsInstType.BLOCK, operands, ret) # type: ignore
+    def __init__(self, operands: tuple[list[BsInst]], ret: int | tuple[int, ...] = 0, name: str = "") -> None:
+        super().__init__(BsInstType.BLOCK, operands, ret)
         self.n_operand = 1
-        self.name = str(name)
-        self.body = operands[0]
+        self.name: str = str(name)
+        self.body: list[BsInst] = operands[0]
         self.ret = ret
 
-    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
+    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         codes: list[str] = []
         codes.append(f"{indent}{{")
         body_insts = list(chain(self.body))
@@ -21,7 +21,7 @@ class BsBlock(BsInst):
         code = "\n".join(codes)
         return code
 
-    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
+    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         codes: list[str] = []
         body_insts = list(chain(self.body))
         indent += "    "
@@ -32,7 +32,7 @@ class BsBlock(BsInst):
         code = "\n".join(codes)
         return code
     
-    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = ""):
+    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         codes: list[str] = []
         body_insts = list(chain(self.body))
         indent += "    "
@@ -59,7 +59,7 @@ class BsBlock(BsInst):
         code = "\n".join(codes)
         return code
 
-    def __str_body__(self):
+    def __str_body__(self) -> str:
         block_string = ""
         for idx, inst in enumerate(self.body):
             block_string += str(inst)
@@ -68,12 +68,12 @@ class BsBlock(BsInst):
         block_string = "[" + block_string + "]"
         return block_string
 
-    def __str__(self):
+    def __str__(self) -> str:
         # body_name = ""
         # if self.name != None and len(self.name) != 0:
         #     body_name = f"\"{self.name}\""
 
-        return f"Block"+ self.__str_body__()
+        return "Block" + self.__str_body__()
 
-    def __repr__(self):
-        return self.__str__();
+    def __repr__(self) -> str:
+        return self.__str__()

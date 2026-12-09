@@ -1,13 +1,15 @@
+from typing import Literal
+
 from .inst import BsInst, BsInstType
 
 
 class BsSel(BsInst):
-    def __init__(self, operands: tuple[int, int], condition: int, ret: int = 0):
+    def __init__(self, operands: tuple[int, int], condition: int, ret: int = 0) -> None:
         super().__init__(BsInstType.SEL, operands, ret)
         self.n_operand = 2
-        self.operand1 = operands[0]
-        self.operand2 = operands[1]
-        self.condition = condition
+        self.operand1: int = operands[0]
+        self.operand2: int = operands[1]
+        self.condition: int = condition
         self.ret = ret
 
     # def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
@@ -36,7 +38,7 @@ class BsSel(BsInst):
         code = "\n".join(codes)
         return code
 
-    def get_torch_module(self):
+    def get_torch_module(self) -> Literal["BSSel"]:
         return "BSSel"
 
     def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:

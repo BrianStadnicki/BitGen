@@ -2,15 +2,15 @@ from .inst import BsInst, BsInstType
 
 
 class BsStreamStore(BsInst):
-    def __init__(self, operands: tuple[int, ...], ret: int = -1):
-        super().__init__(BsInstType.STREAMSTORE, operands, ret) # type: ignore
+    def __init__(self, operands: tuple[int, ...], ret: int = -1) -> None:
+        super().__init__(BsInstType.STREAMSTORE, operands, ret)
         self.n_operand = 1
-        self.operand1 = operands[0]
+        self.operand1: int = operands[0]
         self.ret = ret
         self.stream_index = ""
         self.operation = "bs_stream_store"
-        self.use_or = False
-        self.use_atomic_or = False
+        self.use_or: bool = False
+        self.use_atomic_or: bool = False
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         code = f"{indent}{self.operation}"

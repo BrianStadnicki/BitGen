@@ -2,7 +2,9 @@ import pandas as pd
 import argparse
 
 
-def process_two_stage(df=None, file=None):
+def process_two_stage(
+    df: pd.DataFrame | None = None, file: str | None = None
+) -> pd.DataFrame:
     if df is None:
         if file is None:
             raise ValueError("Either df or file must be provided")
@@ -14,12 +16,10 @@ def process_two_stage(df=None, file=None):
     print(f"apps: {apps}")
     new_df = pd.DataFrame()
     for app in apps:
-        for exec in execs:
-            rows = df[(df["app"] == app) & (df["exe"] == exec)]
-            # print(f"app: {app}, exec: {exec}")
-            # print(rows)
+        for exe in execs:
+            rows = df[(df["app"] == app) & (df["exe"] == exe)]
             if rows.empty or not len(rows["name"].unique()) == len(name):
-                print(f"Warning: Skipping {app}, {exec} due to insufficient data")
+                print(f"Warning: Skipping {app}, {exe} due to insufficient data")
                 continue
             row = rows[rows["name"] == "run_regex"].copy()
             row["duration"] = rows["duration"].sum()
@@ -29,8 +29,6 @@ def process_two_stage(df=None, file=None):
             ), "input_size values are not the same"
             row["throughput"] = row["input_size"] / row["avg_duration"] * 1000  # MB/s
             new_df = pd.concat([new_df, row])
-            # print(row)
-    # print(new_df)
     return new_df
 
 

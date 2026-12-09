@@ -46,8 +46,8 @@ class BsState(BsBlock):
         code = "\n".join(codes)
         return code
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"State({self.name})"
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.__str__()

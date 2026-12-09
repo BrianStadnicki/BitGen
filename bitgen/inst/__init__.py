@@ -1,4 +1,4 @@
-from .inst import BsInst, BsInstType
+from .inst import BsInst, BsInstType, OperandValue, VarDefineMap, VarKey, VarNameMap
 from .inst_advance import BsAdvance
 from .inst_and import BsAnd
 from .inst_add import BsAdd
@@ -21,3 +21,34 @@ from .inst_stream_load import BsStreamLoad
 from .inst_stream_store import BsStreamStore
 from .inst_stream_define import BsStreamDefine
 from .inst_str import BsStr
+
+__all__ = [
+    "BsAdd",
+    "BsAdvance",
+    "BsAnd",
+    "BsAssign",
+    "BsBlock",
+    "BsCall",
+    "BsGraphBreak",
+    "BsIf",
+    "BsInst",
+    "BsInstType",
+    "BsMatch",
+    "BsMatchStar",
+    "BsNot",
+    "BsOr",
+    "BsScanThru",
+    "BsScanThruStream",
+    "BsSel",
+    "BsState",
+    "BsStr",
+    "BsStreamDefine",
+    "BsStreamLoad",
+    "BsStreamStore",
+    "BsWhile",
+    "BsXor",
+    "OperandValue",
+    "VarDefineMap",
+    "VarKey",
+    "VarNameMap",
+]

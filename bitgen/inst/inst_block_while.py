@@ -1,8 +1,9 @@
 from itertools import chain
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 if TYPE_CHECKING:
-    from bitgen.inst import BsBlock, BsScanThru
+    from .inst_block import BsBlock
+    from .inst_scan_thru import BsScanThru
 
 from .inst import BsInst, BsInstType
 from .inst import get_max_advance_offset
@@ -12,24 +13,15 @@ from .. import config as cfg
 
 class BsWhile(BsInst):
 
-    def __init__(self, operands: tuple["BsBlock"], condition: int, ret: int | tuple[int, ...] = 0, name: str = ""):
+    def __init__(self, operands: tuple["BsBlock"], condition: int, ret: int | tuple[int, ...] = 0, name: str = "") -> None:
         ret = operands[0].body[-1].ret
         super().__init__(BsInstType.WHILE, operands, ret)
-        self.condition = condition
-        self.body = operands[0]
+        self.condition: int = condition
+        self.body: BsBlock = operands[0]
         self.cuda_swap_pointer: list[str] = []
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         raise NotImplementedError("BsWhile operand1 not assigned")
-        codes: list[str] = []
-        operand1 = self.get_var_name(var_map, self.operand1)
-        codes.append(f"{indent}While (!{operand1}) {{")
-        body_insts = list(chain(*self.body))
-        for inst in body_insts:
-            codes.append(inst.lower_to_bitstream(var_map, indent + "    "))
-        codes.append(f"{indent}}}")
-        code = "\n".join(codes)
-        return code
 
     def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         # super().lower_to_cuda(var_map, indent, var_define_map)
@@ -49,7 +41,7 @@ class BsWhile(BsInst):
         code = "\n".join(codes)
         return code
 
-    def get_torch_module(self):
+    def get_torch_module(self) -> Literal["BSWhile"]:
         return "BSWhile"
 
     def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:
@@ -139,10 +131,10 @@ class BsWhile(BsInst):
         code = "\n".join(codes)
         return code
 
-    def __str__(self):
+    def __str__(self) -> str:
         return f"While[{self.body}]"
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.__str__()
 
     def add_new_var(self, var_name_map: dict[int | str | tuple[int, ...], str], var_name: str) -> int | str | tuple[int, ...]:

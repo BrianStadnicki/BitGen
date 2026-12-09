@@ -2,13 +2,13 @@
 # Generated from VASim by ChatGPT
 
 class Parser:
-    OPEN_BRACKET = 256  # Represents an open bracket outside the 0-255 range
+    OPEN_BRACKET: int = 256  # Represents an open bracket outside the 0-255 range
 
-    def __init__(self):
+    def __init__(self) -> None:
         # Initialize a column with eight 32-bit unsigned integers set to 0
-        self.column = [0] * 8  # Each element represents 32 bits
+        self.column: list[int] = [0] * 8  # Each element represents 32 bits
 
-    def set_bit(self, bit, value=1):
+    def set_bit(self, bit: int, value: int = 1) -> None:
         """
         Sets or clears a specific bit in the column.
 
@@ -25,7 +25,7 @@ class Parser:
         else:
             self.column[uint_index] &= ~(1 << bit_index)
 
-    def get_bit(self, bit):
+    def get_bit(self, bit: int) -> int:
         """
         Retrieves the value of a specific bit in the column.
 
@@ -39,7 +39,7 @@ class Parser:
         bit_index = bit % 32
         return (self.column[uint_index] >> bit_index) & 1
 
-    def set_range(self, start, end, value=1):
+    def set_range(self, start: int, end: int, value: int = 1) -> None:
         """
         Sets or clears a range of bits from start to end inclusive.
 
@@ -53,7 +53,7 @@ class Parser:
         for bit in range(start, end + 1):
             self.set_bit(bit, value)
 
-    def flip_all_bits(self):
+    def flip_all_bits(self) -> None:
         """
         Inverts all bits in the column.
         """
@@ -272,19 +272,19 @@ class Parser:
             print(f"brackets: {bracket_sem}")
             raise ValueError("Malformed brackets or braces in symbol set.")
 
-    def get_set_characters(self):
+    def get_set_characters(self) -> list[str]:
         """
         Retrieves a list of characters whose corresponding bits are set.
 
         :return: List of characters with bits set to 1.
         """
-        set_chars = []
+        set_chars: list[str] = []
         for bit in range(256):
             if self.get_bit(bit):
                 set_chars.append(chr(bit))
         return set_chars
 
-    def display_column(self):
+    def display_column(self) -> None:
         """
         Displays the column as eight 32-bit unsigned integers in hexadecimal.
         """

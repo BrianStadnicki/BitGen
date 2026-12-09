@@ -1,12 +1,21 @@
+from collections.abc import Callable, Mapping, Sequence
 import os
+from typing import Any
 import torch
 import numpy as np
+from numpy.typing import NDArray
 import glob
 
 from bitgen.backend.cuda.cuda_kernel import CUDA_Kernel, CUDA_Args
 
+tmp_streams_num: int = 1
+grid_size: tuple[int, int, int] = (1, 1, 1)
+block_size: tuple[int, int, int] = (1, 1, 1)
 
-def init_args(kernel, regex_func_num, bitstream: torch.Tensor):
+
+def init_args(
+    kernel: CUDA_Kernel, regex_func_num: int, bitstream: torch.Tensor
+) -> tuple[CUDA_Args, torch.Tensor, torch.Tensor]:
     assert bitstream.dim() == 4
     cuda_args = CUDA_Args()
 
@@ -38,8 +47,10 @@ def init_args(kernel, regex_func_num, bitstream: torch.Tensor):
     )
     bitstream_shape = bitstream.shape
 
-    def cal_tensor_mem_mb(shape, dtype=torch.uint32):
-        byte_num = np.prod(shape) * torch.tensor([], dtype=dtype).element_size()
+    def cal_tensor_mem_mb(
+        shape: Sequence[int], dtype: torch.dtype = torch.uint32
+    ) -> float:
+        byte_num = float(np.prod(shape)) * torch.tensor([], dtype=dtype).element_size()
         return byte_num / (1024**2)
 
     print(
@@ -74,8 +85,6 @@ def init_args(kernel, regex_func_num, bitstream: torch.Tensor):
     tmp_streams = tmp_streams.contiguous()
 
     for input_split_id in range(n_split_input):
-        # The following code example is not intuitive
-        # Subject to change in a future releaseq
         bitstream_split_ptr = [
             int(
                 bitstream.data_ptr()
@@ -113,15 +122,31 @@ def init_args(kernel, regex_func_num, bitstream: torch.Tensor):
 
 
 # Don't pass tensor created by nvrtc.
-def run_kernel(kernel, cuda_args_list, bitstream):
+def run_kernel(
+    kernel: CUDA_Kernel,
+    cuda_args_list: list[NDArray[np.uint64]],
+    bitstream: torch.Tensor | None,
+) -> None:
     # bitstream and result is not used in this function, just to unify the interface
     for cuda_args in cuda_args_list:
         kernel.run(cuda_args)
-        # torch.cuda.synchronize()
     return None
 
 
-def init_kernel(regex_func_num, input_stream_tensor, basic_stream_tensor=None, cfg={}):
+def init_kernel(
+    regex_func_num: int,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor | None = None,
+    cfg: Mapping[str, Any] | None = None,
+) -> tuple[
+    torch.Tensor,
+    torch.Tensor,
+    CUDA_Kernel,
+    Callable[[torch.Tensor | None], None],
+    None,
+]:
+    if cfg is None:
+        cfg = {}
     cu_kernel_files = glob.glob(os.path.join(os.path.dirname(__file__), "kernel*.cu"))
     for cu_file_id in range(len(cu_kernel_files)):
         cu_kernel_files[cu_file_id] = os.path.join(
@@ -130,20 +155,25 @@ def init_kernel(regex_func_num, input_stream_tensor, basic_stream_tensor=None, c
     kernel = CUDA_Kernel(
         code_path=cu_kernel_files,
         kernel_name="KernelGenerated",
-        parallel_compile=cfg.get("parallel_compile_cuda"),
+        parallel_compile=bool(cfg.get("parallel_compile_cuda", False)),
     )
     kernel.init()
     kernel.set_size(grid_size, block_size)
     kernel.kernel_info()
+    assert basic_stream_tensor is not None
     (
         cuda_args,
         result,
         tmp_streams,
     ) = init_args(kernel, regex_func_num, basic_stream_tensor)
+
+    def _run(bitstream: torch.Tensor | None) -> None:
+        return run_kernel(kernel, cuda_args.kernel_args, bitstream)
+
     return (
         result,
         tmp_streams,
         kernel,
-        lambda bitstream: run_kernel(kernel, cuda_args.kernel_args, bitstream),
-        None
+        _run,
+        None,
     )

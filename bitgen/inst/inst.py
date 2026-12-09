@@ -1,12 +1,18 @@
 from enum import Enum
 import copy
 import math
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Self, cast
 
 if TYPE_CHECKING:
-    from bitgen.inst import BsAdvance, BsBlock
+    from .inst_advance import BsAdvance
+    from .inst_block import BsBlock
 
 from .. import config as cfg
+
+type VarKey = int | str | tuple[int, ...]
+type VarNameMap = dict[VarKey, str]
+type VarDefineMap = dict[VarKey, int]
+type OperandValue = int | str | tuple[int, ...] | "BsBlock" | list["BsInst"] | "BsInst" | None
 
 
 class BsInstType(Enum):
@@ -36,31 +42,35 @@ class BsInstType(Enum):
 
 
 class BsInst:
-    def __init__(self, inst_type: BsInstType, operands: tuple[int, ...] | tuple[int, int] | tuple[int | tuple[int, ...], int] | tuple["BsBlock", "BsBlock | None"] | tuple[list["BsInst"]] | tuple["BsInst"] | tuple[None] | tuple[str, str] | tuple[int, str] | tuple[str] | tuple[int | str | tuple[int, ...]], ret: int | tuple[int, ...]) -> None:
-        self.type = inst_type
-        self.operands = operands
-        self.ret = ret
-        self.ret_type = "uint32_t "
-        self.operation = ""
-        self.comment = ""
-        self.n_operand = 0
-        self.stream_index = ""
+    def __init__(
+        self,
+        inst_type: BsInstType,
+        operands: tuple[OperandValue, ...],
+        ret: int | tuple[int, ...],
+    ) -> None:
+        self.type: BsInstType = inst_type
+        self.operands: tuple[OperandValue, ...] = operands
+        self.ret: int | tuple[int, ...] = ret
+        self.ret_type: str = "uint32_t "
+        self.operation: str = ""
+        self.comment: str = ""
+        self.n_operand: int = 0
+        self.stream_index: str = ""
 
-    def get_var_name(self, var_map: dict[int | str | tuple[int, ...], str], operand: int | str | tuple[int, ...]) -> str | int | tuple[int, ...]:
-        operandname = var_map[operand] if operand in var_map else operand
+    def get_var_name(self, var_map: VarNameMap, operand: VarKey) -> VarKey:
+        operandname: VarKey = var_map[operand] if operand in var_map else operand
         if operandname == "output.matches":
             return "bs_result"
         if operandname == "0":
             raise NotImplementedError("0 should be replaced by create_zeros")
-            return "create_zeros(self.n_char, device = basic_stream.device)"
         if operandname == "1":
             raise NotImplementedError("1 should be replaced by create_ones")
         return operandname
 
-    def get_var_name_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, operand: int | str | tuple[int, ...]) -> int | str | tuple[int, ...]:
+    def get_var_name_cuda(self, var_map: VarNameMap | None, operand: VarKey) -> VarKey:
         if var_map is None:
             return operand
-        operandname = var_map[operand] if operand in var_map else operand
+        operandname: VarKey = var_map[operand] if operand in var_map else operand
         if operandname == "input_stream":
             # operation on global input_stream will be replaced by local input_stream_unit
             return "input_stream_unit"
@@ -75,7 +85,7 @@ class BsInst:
             return "0xFFFFFFFF"
         return operandname
 
-    def update_var_define_map(self, ret: int | tuple[int, ...], var_define_map: dict[int | str | tuple[int, ...], int]) -> bool:
+    def update_var_define_map(self, ret: int | tuple[int, ...], var_define_map: VarDefineMap) -> bool:
         if ret in var_define_map:
             var_define_map[ret] += 1
             self.ret_type = ""
@@ -85,40 +95,45 @@ class BsInst:
             self.ret_type = "uint32_t "
             return True
 
-    def lower_to_cuda(self, var_map: dict[int | str | tuple[int, ...], str] | None, indent: str = "", var_define_map: dict[int | str | tuple[int, ...], int] | None = None) -> str:
+    def lower_to_cuda(
+        self,
+        var_map: VarNameMap | None,
+        indent: str = "",
+        var_define_map: VarDefineMap | None = None,
+    ) -> str:
         if var_define_map is not None:
             self.update_var_define_map(self.ret, var_define_map)
         return ""
 
-    def __str__(self):
+    def __str__(self) -> str:
         return self.__class__.__name__
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.__class__.__name__
     
-    def deepcopy(self):
+    def deepcopy(self) -> Self:
         return copy.deepcopy(self)
 
-    def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
+    def lower_to_bitstream(self, var_map: VarNameMap, indent: str = "") -> str:
         return ""
 
-    def lower_to_python(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
+    def lower_to_python(self, var_map: VarNameMap, indent: str = "") -> str:
         return ""
 
-    def lower_to_torch(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
+    def lower_to_torch(self, var_map: VarNameMap, indent: str = "") -> str:
         return ""
 
 
 def get_max_advance_offset(insts: list[BsInst]) -> int:
-        max_advance_offset = 0
-        if cfg.GLOBAL_CONFIG["pass_cc_advanced"]:
-            for inst in insts:
-                if inst.type == BsInstType.ADVANCE:
-                    max_advance_offset = max(max_advance_offset, cast("BsAdvance", inst).operand2)
-        else:
-            for inst in insts:
-                if inst.type == BsInstType.ADVANCE:
-                    max_advance_offset += cast("BsAdvance", inst).operand2
-        if max_advance_offset != 0:
-            max_advance_offset = math.ceil(max_advance_offset / 32)
-        return max_advance_offset
+    max_advance_offset = 0
+    if cfg.GLOBAL_CONFIG["pass_cc_advanced"]:
+        for inst in insts:
+            if inst.type == BsInstType.ADVANCE:
+                max_advance_offset = max(max_advance_offset, cast("BsAdvance", inst).operand2)
+    else:
+        for inst in insts:
+            if inst.type == BsInstType.ADVANCE:
+                max_advance_offset += cast("BsAdvance", inst).operand2
+    if max_advance_offset != 0:
+        max_advance_offset = math.ceil(max_advance_offset / 32)
+    return max_advance_offset

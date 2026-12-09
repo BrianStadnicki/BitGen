@@ -1,4 +1,4 @@
-import argparse
+from typing import Any
 import yaml
 import pandas as pd
 import os
@@ -7,15 +7,16 @@ from figurePlotter.df2latex import LatexPrinter
 import re
 import math
 
-def analyze_regex(pattern):
+
+def analyze_regex(pattern: str) -> dict[str, int]:
     # 结果字典
-    result = {
+    result: dict[str, int] = {
         "concatenation": 0,
         "alternation": 0,
         "kleene_star": 0,
         "bounded_repetition": 0,
         "one_or_more": 0,
-        "zero_or_one": 0
+        "zero_or_one": 0,
     }
     
     # 去掉首尾的 /（如果有）
@@ -41,7 +42,7 @@ def analyze_regex(pattern):
     # 计算 concatenation
     # 将转义序列视为单个单元
     i = 0
-    units = []
+    units: list[str] = []
     while i < len(pattern):
         if pattern[i] == '\\' and i + 1 < len(pattern):
             if pattern[i+1] in 'x':  # \xNN
@@ -63,21 +64,22 @@ def analyze_regex(pattern):
     
     return result
 
-def analyze_regex_file(file_path):
+
+def analyze_regex_file(file_path: str) -> dict[str, int]:
     BITGEN_ROOT = os.environ.get("BITGEN_ROOT", "")
     file_path = file_path.replace("${BITGEN_ROOT}", BITGEN_ROOT)
-    result = {
+    result: dict[str, int] = {
         "concatenation": 0,
         "alternation": 0,
         "kleene_star": 0,
         "bounded_repetition": 0,
         "one_or_more": 0,
-        "zero_or_one": 0
+        "zero_or_one": 0,
     }
 
     with open(file_path, "r") as f:
         lines = f.readlines()
-        for i, line in enumerate(lines):
+        for _, line in enumerate(lines):
             line = line.strip()
             if len(line) == 0:
                 continue
@@ -92,7 +94,7 @@ def analyze_regex_file(file_path):
     return result
 
 
-def file_line_num(file_path):
+def file_line_num(file_path: str) -> int:
     BITGEN_ROOT = os.environ.get("BITGEN_ROOT", "")
     file_path = file_path.replace("${BITGEN_ROOT}", BITGEN_ROOT)
 
@@ -105,14 +107,15 @@ def file_line_num(file_path):
                 line_num += 1
         return line_num
 
-def regex_length_avg_std(file_path):
+
+def regex_length_avg_std(file_path: str) -> tuple[float, float]:
     BITGEN_ROOT = os.environ.get("BITGEN_ROOT", "")
     file_path = file_path.replace("${BITGEN_ROOT}", BITGEN_ROOT)
 
     with open(file_path, "r") as f:
         lines = f.readlines()
         line_num = 0
-        regex_lengths = []
+        regex_lengths: list[int] = []
         for i, line in enumerate(lines):
             first_slash = line.find("/")
             last_slash = line.rfind("/")
@@ -141,7 +144,7 @@ def regex_length_avg_std(file_path):
     return avg_length, std_dev
 
 
-app_dict = {
+app_dict: dict[str, dict[str, Any]] = {
     "Brill": {
         "id": 1,
         "suite": "AutomataZoo",
@@ -204,8 +207,8 @@ app_dict = {
     },
 }
 
-app_config_path = "/home/tge/workspace/automata-compiler/configs/app/full/app_full.yaml"
-data = []
+app_config_path: str = "/home/tge/workspace/automata-compiler/configs/app/full/app_full.yaml"
+data: list[list[Any]] = []
 
 with open(app_config_path, "r") as f:
     app_config = yaml.safe_load(f)
@@ -275,7 +278,7 @@ df = df.set_index("Application").T
 print(df)
 
 
-def print_latex_table(df, table_path):
+def print_latex_table(df: pd.DataFrame, table_path: str) -> None:
     lp = LatexPrinter(df)
     lp.bold_max = False
     os.makedirs(os.path.dirname(table_path), exist_ok=True)

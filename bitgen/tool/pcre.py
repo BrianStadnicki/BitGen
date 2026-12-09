@@ -2,8 +2,8 @@ import random
 
 # PCRE reequires regex to be enclosed in slashes.
 # regex is a string by removing the slashes from pcre.
-def read_regex_from_pcre_file(regex_file):
-    regexes = []
+def read_regex_from_pcre_file(regex_file: str) -> list[str]:
+    regexes: list[str] = []
     with open(regex_file, "r") as f:
         lines = f.readlines()
         for line in lines:
@@ -27,7 +27,9 @@ def read_regex_from_pcre_file(regex_file):
     return regexes
 
 
-def select_regex(regexes, regex_num=-1, random_select=False):
+def select_regex(
+    regexes: list[str], regex_num: int = -1, random_select: bool = False
+) -> list[str]:
     if regex_num > 0:
         if random_select:
             print(
@@ -41,7 +43,12 @@ def select_regex(regexes, regex_num=-1, random_select=False):
     return regexes
 
 
-def pcre2file(prce_file, file_path, regex_num=-1, random_select=False):
+def pcre2file(
+    prce_file: str,
+    file_path: str,
+    regex_num: int = -1,
+    random_select: bool = False,
+) -> str:
     prce = read_regex_from_pcre_file(prce_file)
     prce = select_regex(prce, regex_num, random_select)
 

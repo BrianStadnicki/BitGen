@@ -1,11 +1,9 @@
-from typing import cast
+from __future__ import annotations
 
 import networkx as nx
 import time
 
-from bitgen.inst.inst_block_while import BsInst
-
-from ..inst import BsInstType, BsAssign, BsBlock, BsStr
+from ..inst import BsAssign, BsInst, BsInstType, BsStr, OperandValue, VarNameMap
 from ..passes.pass_utils import (
     update_insts,
     build_graph,
@@ -17,11 +15,13 @@ from ..tool import global_timer
 
 
 class short_circuit_pass:
-    def __init__(self, profile: bool = False):
-        self.pass_name = "short_circuit"
-        self.profile = profile
+    def __init__(self, profile: bool = False) -> None:
+        self.pass_name: str = "short_circuit"
+        self.profile: bool = profile
 
-    def get_and_chains(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str], G: "nx.DiGraph") -> list[list[int]]: # pyright: ignore[reportUnknownParameterType, reportMissingTypeArgument]
+    def get_and_chains(
+        self, insts: list[BsInst], var_name_map: VarNameMap, G: nx.DiGraph[int]
+    ) -> list[list[int]]:
         and_chains: list[list[int]] = []
         roots = range(8)  # first 8 inst are basic streamload
         end_node = len(insts) - 1
@@ -29,11 +29,7 @@ class short_circuit_pass:
         for root in roots:
             paths: list[list[int]] = list(nx.all_simple_paths(G, source=root, target=end_node))
             for path in paths:
-                # print(path)
                 and_mask: list[int] = []
-                # Break the path from the last CC node
-                # Reverse the path
-
                 for node in path:
                     if insts[node].type == BsInstType.AND:
                         and_mask.append(1)
@@ -60,11 +56,11 @@ class short_circuit_pass:
                 if and_chain:
                     and_chains.append(and_chain)
 
-        # print("and_chains")
-        # print(and_chains)
         return and_chains
 
-    def check_and_chain_overlap(self, start_node: int, end_node: int, removed_nodes: list[list[int]]):
+    def check_and_chain_overlap(
+        self, start_node: int, end_node: int, removed_nodes: list[list[int]]
+    ) -> bool:
         if start_node >= end_node:
             raise ValueError(
                 f"start_node should be less than end_node: start_node={start_node}, end_node={end_node}"
@@ -89,19 +85,18 @@ class short_circuit_pass:
                 unique_and_chain.append(and_chains[a_id])
         return unique_and_chain
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]):
+    def run(
+        self, insts: list[BsInst], var_name_map: VarNameMap
+    ) -> tuple[list[BsInst], VarNameMap]:
         new_insts = insts.copy()
         insert_insts: dict[BsInst, int] = {}  # inst -> pos_id
         start_time = time.time()
-        # print(insts)
         G = build_graph(insts, var_name_map)
         end_time = time.time()
         MyLogger.debug(
             f"[short_circuit] build graph in {end_time - start_time:.2f} seconds"
         )
-        # paths = list(nx.dfs_preorder_nodes(G, source=0))
-        # print(paths)
-        and_chains = self.get_and_chains(insts, var_name_map, G) # pyright: ignore[reportUnknownMemberType]
+        and_chains = self.get_and_chains(insts, var_name_map, G)
 
         short_circuit_start_pos = cfg.GLOBAL_CONFIG["pass_short_circuit_start"]
         short_circuit_interval = cfg.GLOBAL_CONFIG["pass_short_circuit_interval"]
@@ -116,7 +111,6 @@ class short_circuit_pass:
             if inst.type == BsInstType.ADVANCE:
                 first_adv_inst_pos = inst_id
                 break
-        # print("first_adv_inst_pos", first_adv_inst_pos)
         new_and_chains: list[list[int]] = []
         for and_chain in and_chains:
             for rnode_id, rnode in enumerate(and_chain):
@@ -129,19 +123,10 @@ class short_circuit_pass:
         ]
         # Remove duplicate and chains
         new_and_chains = self.remove_duplicate_sub_and_chains(new_and_chains)
-        # new_and_chains = [list(x) for x in set(tuple(x) for x in new_and_chains)]
         # Sort by chain length
-        new_and_chains = sorted(new_and_chains, key=lambda x: len(x), reverse=True)
+        new_and_chains = sorted(new_and_chains, key=len, reverse=True)
 
         and_chains = new_and_chains
-        # for and_chain_id, and_chain in enumerate(and_chains):
-        #     MyLogger.debug(f"[short_circuit] and_chain candidate {and_chain_id}: {and_chain}")
-        #     and_chain_ret_str = ""
-        #     for rnode in and_chain:
-        #         and_chain_ret_str += f"{var_name_map[insts[rnode].ret]}, "
-        #     MyLogger.debug(
-        #         f"[short_circuit] and_chain candidate {and_chain_id} name: [{and_chain_ret_str}]"
-        #     )
 
         # Break the chain at OR nodes
         new_and_chains = []
@@ -165,13 +150,12 @@ class short_circuit_pass:
         ]
         # Remove duplicate and chains
         new_and_chains = self.remove_duplicate_sub_and_chains(new_and_chains)
-        # new_and_chains = [list(x) for x in set(tuple(x) for x in new_and_chains)]
         # Sort by chain length
-        new_and_chains = sorted(new_and_chains, key=lambda x: len(x), reverse=True)
+        new_and_chains = sorted(new_and_chains, key=len, reverse=True)
         and_chains = new_and_chains
 
         # Avoid jump over used variables
-        use_var_map: dict[int | BsBlock | list[BsInst] | BsInst | str | tuple[int, ...] | None, list[int]] = {}  # var_id -> [used_inst_id]
+        use_var_map: dict[OperandValue, list[int]] = {}  # var_id -> [used_inst_id]
         for inst_id, inst in enumerate(insts):
             if inst.type in [BsInstType.WHILE, BsInstType.STR]:
                 continue
@@ -194,13 +178,10 @@ class short_circuit_pass:
                 ret_id = insts[and_chain_inst_id].ret
                 if not var_name_map[ret_id].startswith("at"):
                     continue
-                # print(f"[short_circuit] check var {var_name_map[ret_id]}")
                 if ret_id in use_var_map:
                     for use_pos in use_var_map[ret_id]:
-                        # print(f"[short_circuit] check var {var_name_map[ret_id]} used at {use_pos}")
                         if use_pos > and_chain_end:
                             remove_flag = True
-                            # print(f"[short_circuit] remove used var {var_name_map[ret_id]}, inst: {insts[and_chain_inst_id]}")
                             break
             if not remove_flag:
                 new_and_chains.append(and_chain)
@@ -232,11 +213,12 @@ class short_circuit_pass:
                 f"[short_circuit] delete and_chain: {and_chain}. ({end_node - start_node + 1} insts, interval={short_circuit_interval})"
             )
 
-            last_cc_adv_mem_store_inst_id = None
+            last_cc_adv_mem_store_inst_id: int | None = None
             for rev_and_chin_inst_id in range(end_node, start_node, -1):
+                rev_inst = insts[rev_and_chin_inst_id]
                 if (
-                    insts[rev_and_chin_inst_id].type == BsInstType.STR
-                    and "advance_memory[" in cast(BsStr, insts[rev_and_chin_inst_id]).str
+                    isinstance(rev_inst, BsStr)
+                    and "advance_memory[" in rev_inst.str
                 ):
                     last_cc_adv_mem_store_inst_id = rev_and_chin_inst_id
                     break
@@ -271,9 +253,10 @@ class short_circuit_pass:
                     and_chain_inst = insts[and_chain_inst_id]
                     ret_id = and_chain_inst.ret
                     for inst_id in range(and_chain_inst_id, and_chain_inst_id_next):
+                        cur_inst = insts[inst_id]
                         if (
-                            insts[inst_id].type == BsInstType.STR
-                            and "sync" in cast(BsStr, insts[inst_id]).str
+                            isinstance(cur_inst, BsStr)
+                            and "sync" in cur_inst.str
                         ):
                             MyLogger.debug(
                                 f"[short_circuit] Insert block_all_zeros at sync point: inst_id={inst_id}, check={var_name_map[ret_id]}, label=LABEL{removed_chain_num}."
@@ -284,11 +267,10 @@ class short_circuit_pass:
                                 )
                             )
                             str_if_inst.comment = "sync point"
-                            # insert_insts[str_if_inst] = inst_id + 1
                             new_insts[inst_id] = str_if_inst
                             inserted_node.append(and_chain_inst_id)
                             break
-                        elif insts[inst_id].type == BsInstType.WHILE:
+                        elif cur_inst.type == BsInstType.WHILE:
                             MyLogger.debug(
                                 f"[short_circuit] Insert block_all_zeros at sync point: inst_id={inst_id}, check={var_name_map[ret_id]}, label=LABEL{removed_chain_num}."
                             )
@@ -299,7 +281,6 @@ class short_circuit_pass:
                             )
                             str_if_inst.comment = "sync point"
                             insert_insts[str_if_inst] = inst_id
-                            # new_insts[inst_id] = str_if_inst
                             inserted_node.append(and_chain_inst_id)
                             break
 
@@ -319,9 +300,6 @@ class short_circuit_pass:
                     str_if_inst = BsStr(
                         (
                             f"if (block_all_zeros{"3" if cfg.GLOBAL_CONFIG["pass_zbs_syncthreads_or"] else ""}({var_name_map[ret_id]}, &zero_flag)) {{ goto LABEL{removed_chain_num}; }}",
-                            # f"if (block_all_zeros({var_name_map[ret_id]})) {{ if(threadIdx.x==0){{printf(\"break at {and_inst_id/short_circuit_interval}\\n\");}} goto LABEL{removed_chain_num}; }}"
-                            # f"if (warp_all_zeros({var_name_map[ret_id]})) {{ if(threadIdx.x==0){{printf(\"break\\n\");}}__syncthreads();  goto LABEL{removed_chain_num};  }} __syncthreads();"
-                            # f"skip_flag = warp_all_zeros({var_name_map[ret_id]});"
                         )
                     )
                     insert_insts[str_if_inst] = and_node + 1
@@ -346,7 +324,7 @@ class short_circuit_pass:
                         continue
                     if body_1_inst.type == BsInstType.STR:
                         continue
-                    assert zero_var_id != None
+                    assert zero_var_id is not None
                     assert isinstance(zero_var_id, int) or isinstance(zero_var_id, str)
                     zero_inst = BsAssign((zero_var_id,), ret_var_id)
                     insert_insts[zero_inst] = start_node
@@ -363,9 +341,6 @@ class short_circuit_pass:
                 removed_chain_num += 1
                 removed_inst_num += end_node - start_node + 1
 
-            # inst_graph_break = BsCall(["torch._dynamo.graph_break"], None)
-            # insert_insts[inst_graph_break] = start_node + 1
-
         update_insts(new_insts, insert_insts)
         end_time = time.time()
         MyLogger.debug(
@@ -375,10 +350,6 @@ class short_circuit_pass:
             f"[short_circuit] skip {removed_inst_num} insts on {removed_chain_num} chains "
         )
         if cfg.GLOBAL_CONFIG["pass_inst_stats"]:
-            if (
-                not hasattr(global_timer, "inst_result")
-            ):
-                global_timer.inst_result = {}
             global_timer.inst_result["removed_chain_num"] = (
                 global_timer.inst_result.get("removed_chain_num", 0) + removed_chain_num
             )

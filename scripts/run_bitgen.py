@@ -1,23 +1,18 @@
 
+from collections.abc import Iterable
+from typing import Any
 import pandas as pd
 import re._parser
-from scipy.stats import gmean
 import os
 import torch
 import argparse
-from colorama import Fore, Style
 import re
-from collections import defaultdict
-import sys
 import random
-import string
 import math
-from cuda.bindings.driver import cuDeviceGetAttribute, CUdevice_attribute
-from cuda.bindings import driver
 from k_means_constrained import KMeansConstrained
 from sklearn.feature_extraction.text import TfidfVectorizer
 import numpy as np
-import json
+from numpy.typing import NDArray
 
 from bitgen.from_icgrep import (
     init_cached_module_path,
@@ -26,7 +21,7 @@ from bitgen.from_icgrep import (
     compile_regex,
     compile_regex_group_list,
     compile_xml,
-    load_input_stream
+    load_input_stream,
 )
 from bitgen.bitstream import transpose_bytestream_to_bitstream
 from bitgen.tool.timer import global_timer
@@ -35,26 +30,16 @@ import bitgen.config as cfg
 from bitgen.log import MyLogger
 
 
-def split_input(input_stream_tensor: torch.tensor, split_input_num: int):
+def _identity_analyzer(features: list[str]) -> list[str]:
+    return features
+
+
+def split_input(input_stream_tensor: torch.Tensor, split_input_num: int) -> torch.Tensor:
     if split_input_num < 1:
         return input_stream_tensor
     if split_input_num == 1:
         return input_stream_tensor.unsqueeze(0)
     raise NotImplementedError
-    if input_stream_tensor.size(0) % split_input_num != 0:
-        reduced_size = (
-            input_stream_tensor.size(0) - input_stream_tensor.size(0) % split_input_num
-        )
-        input_stream_tensor = input_stream_tensor[:reduced_size]
-        print(
-            f"split_input: input_stream size ({input_stream_tensor.shape}) can't be divided by split_input_num {split_input_num}, reduced to {reduced_size}"
-        )
-    split_size = input_stream_tensor.size(0) // split_input_num
-    split_input_stream_tensor = input_stream_tensor.view(split_input_num, split_size)
-    print(
-        f"split_input: Split input stream tensor by {split_input_num}: from {input_stream_tensor.shape} to {split_input_stream_tensor.shape}"
-    )
-    return split_input_stream_tensor
 
 
 def select_regex(regexes: list[str], regex_num: int = -1, random_select: bool = False) -> list[str]:
@@ -71,10 +56,13 @@ def select_regex(regexes: list[str], regex_num: int = -1, random_select: bool = 
     return regexes
 
 
-def select_regex_from_file(regex_file, regex_num: int = -1, random_select: bool = False) -> list[str]:
+def select_regex_from_file(
+    regex_file: str, regex_num: int = -1, random_select: bool = False
+) -> list[str]:
     regexes = read_regex_from_pcre_file(regex_file)
     regexes = select_regex(regexes, regex_num, random_select)
     return regexes
+
 
 def extract_regex_features(pattern: str) -> set[str]:
     if not pattern.startswith("/"):
@@ -82,59 +70,57 @@ def extract_regex_features(pattern: str) -> set[str]:
     if not pattern.endswith("/"):
         pattern = pattern + "/"
 
-    pattern = pattern.replace("\\h", "\\\h") # pyright: ignore[reportInvalidStringEscapeSequence]
+    pattern = pattern.replace("\\h", r"\\h")
     pattern = re.sub(r"\\x([A-Z0-9])[^A-Z0-9]", r"\\x0\1", pattern)
     pattern = re.sub(r"\(\?([^:].*)\)", r"\(\?:\1\)", pattern)
-    matches: list[tuple[int, int]] = re.findall(r"\\x(\d{2})-\\x(\d{2})", pattern)
+    matches: list[tuple[str, str]] = re.findall(r"\\x(\d{2})-\\x(\d{2})", pattern)
     for match in matches:
         if match[0] > match[1]:
-            pattern = pattern.replace(f"\\x{match[0]}-\\x{match[1]}", f"\\x{match[1]}-\\x{match[0]}")
+            pattern = pattern.replace(
+                f"\\x{match[0]}-\\x{match[1]}", f"\\x{match[1]}-\\x{match[0]}"
+            )
 
-    
+    re_parser: Any = re._parser
     try:
-        parsed: re._parser.SubPattern = re._parser.parse(pattern) # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+        parsed: Iterable[tuple[Any, Any]] = re_parser.parse(pattern)
     except re.error:
         raise Exception(f"failed to parse regex{pattern}")
 
     features: set[str] = set()
 
-    def walk(pattern: re._parser.SubPattern, depth: int = 0): # type: ignore
+    def walk(sub_pattern: Iterable[tuple[Any, Any]], depth: int = 0) -> None:
         current_literals: list[str] = []
 
-        for op, av in pattern: # type: ignore
-            if op == re._parser.LITERAL: # type: ignore
-                current_literals.append(chr(av)) # pyright: ignore[reportUnknownArgumentType, reportArgumentType]
+        for op, av in sub_pattern:
+            if op == re_parser.LITERAL:
+                current_literals.append(chr(int(av)))
                 continue
 
             if len(current_literals) > 0:
                 features.add("".join(current_literals))
                 current_literals = []
 
-            if op == re._parser.SUBPATTERN: # type: ignore
+            if op == re_parser.SUBPATTERN:
                 # av is (group_id, add_flags, del_flags, subpattern)
-                group_id, _, _, sub_nodes = av # type: ignore
-                # kind = "CAP_GROUP" if group_id else "NONCAP_GROUP"
-                # features.add(f"{kind}_D{depth}")
-                walk(sub_nodes, depth + 1) # pyright: ignore[reportUnknownArgumentType, reportArgumentType]
+                _, _, _, sub_nodes = av
+                walk(sub_nodes, depth + 1)
 
-            elif op == re._parser.IN: # type: ignore
+            elif op == re_parser.IN:
                 # Character class like [0-9] or \d
                 features.add(f"CHARCLASS:{av}")
 
-            elif op in (re._parser.MAX_REPEAT, re._parser.MIN_REPEAT): # type: ignore
-                min_c, max_c, sub_nodes = av # type: ignore
-                # features.add(f"REPEAT:{min_c},{max_c}")
-                walk(sub_nodes, depth) # type: ignore
+            elif op in (re_parser.MAX_REPEAT, re_parser.MIN_REPEAT):
+                _, _, sub_nodes = av
+                walk(sub_nodes, depth)
 
-            elif op == re._parser.BRANCH: # type: ignore
-                # features.add(f"ALT_D{depth}")
-                for branch in av[1]: # type: ignore
-                    walk(branch, depth + 1) # type: ignore
+            elif op == re_parser.BRANCH:
+                for branch in av[1]:
+                    walk(branch, depth + 1)
 
         if len(current_literals) > 0:
             features.add("".join(current_literals))
 
-    walk(parsed) # pyright: ignore[reportUnknownArgumentType]
+    walk(parsed)
 
     return features
 
@@ -145,12 +131,6 @@ def group_regex_in_list(regex_list: list[str], regex_group_number: int) -> list[
         if regex_group_number > len(regex_list):
             regex_group_number = len(regex_list)
         regex_group_list = balance_regex_groups(regex_list, regex_group_number)
-        # for regex_group_id, regex_group in enumerate(regex_group_list):
-        #     print(
-        #         f"Regex group {regex_group_id}: regex_num={len(regex_group)}"
-        #     )
-        #     for regex in regex_group:
-        #         print(f"    {regex}")
     else:
         regex_group_list = [[regex] for regex in regex_list]
     regex_group_list = [
@@ -158,24 +138,33 @@ def group_regex_in_list(regex_list: list[str], regex_group_number: int) -> list[
     ]
     return regex_group_list
 
+
 def regex_custom_length(regex: str) -> int:
     regex = re.sub(r'\\x[0-9A-Fa-f]{2}', 'X', regex)
     regex = re.sub(r'\[[^\]]+\]', 'Y', regex)
     return len(regex)
 
+
 def balance_regex_groups(regex_list: list[str], regex_group_number: int) -> list[list[str]]:
+    regex_group_list: list[list[str]]
     if cfg.GLOBAL_CONFIG["balance_regex_groups"] == "k-means":
         regex_list.sort(key=regex_custom_length)
         regexes_features = [list(extract_regex_features(reg)) for reg in regex_list]
-        vectoriser = TfidfVectorizer(analyzer=lambda features: features) # pyright: ignore[reportUnknownLambdaType]
-        X: np.ndarray[np.float64] = vectoriser.fit_transform(regexes_features).toarray() # type: ignore
+        vectoriser = TfidfVectorizer(analyzer=_identity_analyzer)
+        tfidf_matrix: Any = vectoriser.fit_transform(regexes_features)
+        X: NDArray[np.float64] = np.asarray(tfidf_matrix.toarray(), dtype=np.float64)
 
-        clf = KMeansConstrained(n_clusters=regex_group_number, size_min=math.floor(len(regex_list) / regex_group_number), size_max=math.ceil(len(regex_list) / regex_group_number), random_state=42)
-        labels = clf.fit_predict(X)
+        clf = KMeansConstrained(
+            n_clusters=regex_group_number,
+            size_min=math.floor(len(regex_list) / regex_group_number),
+            size_max=math.ceil(len(regex_list) / regex_group_number),
+            random_state=42,
+        )
+        labels: NDArray[Any] = np.asarray(clf.fit_predict(X))
 
         regex_group_list = [[] for _ in range(regex_group_number)]
         for rx, label in zip(regex_list, labels):
-            regex_group_list[label].append(rx)
+            regex_group_list[int(label)].append(rx)
     else:
         regex_list.sort(key=regex_custom_length)
         regex_group_list = [[] for _ in range(regex_group_number)]
@@ -185,7 +174,6 @@ def balance_regex_groups(regex_list: list[str], regex_group_number: int) -> list
             min_index = group_lengths.index(min(group_lengths))
             regex_group_list[min_index].append(regex)
             group_lengths[min_index] += length
-    
 
     return regex_group_list
 
@@ -212,8 +200,11 @@ def balance_regex_groups(regex_list: list[str], regex_group_number: int) -> list
 
 
 def run_bitgen_group_list(
-    regex_group_list: list[list[str]], input_path, input_stream_tensor, basic_stream_tensor
-):
+    regex_group_list: list[list[str]],
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor,
+) -> None:
     assert isinstance(regex_group_list, list)
     assert isinstance(regex_group_list[0], list)
 
@@ -223,22 +214,22 @@ def run_bitgen_group_list(
 
     init_cached_path()
     init_cached_module_path()
-    
+
     if cfg.GLOBAL_CONFIG["regex_group_serial"]:
         for regex_group_id, regex_group in enumerate(regex_group_list):
             global_timer.set_group("regex_group_" + str(regex_group_id))
-            regex_group = [regex_group]
+            single_group_list: list[list[str]] = [regex_group]
             kernel_path = compile_regex_group_list(
-                regex_group,
+                single_group_list,
                 input_path,
                 input_stream_tensor,
                 basic_stream_tensor,
             )
-            if not cfg.GLOBAL_CONFIG["dry_run"]:
+            if not cfg.GLOBAL_CONFIG["dry_run"] and kernel_path is not None:
                 print(f"Run regex group {regex_group_id}")
                 run_regex_kernel(
                     kernel_path,
-                    regex_group,
+                    single_group_list,
                     input_path,
                     input_stream_tensor,
                     basic_stream_tensor,
@@ -250,7 +241,7 @@ def run_bitgen_group_list(
             input_stream_tensor,
             basic_stream_tensor,
         )
-        if not cfg.GLOBAL_CONFIG["dry_run"]:
+        if not cfg.GLOBAL_CONFIG["dry_run"] and kernel_path is not None:
             run_regex_kernel(
                 kernel_path,
                 regex_group_list,
@@ -260,7 +251,12 @@ def run_bitgen_group_list(
             )
 
 
-def run_bitgen_str(regex, input_path, input_stream_tensor, basic_stream_tensor):
+def run_bitgen_str(
+    regex: str,
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor,
+) -> None:
     assert isinstance(regex, str)
     kernel_path = compile_regex(
         regex,
@@ -277,7 +273,12 @@ def run_bitgen_str(regex, input_path, input_stream_tensor, basic_stream_tensor):
             basic_stream_tensor,
         )
 
-def run_xml(input_path, input_stream_tensor, basic_stream_tensor):
+
+def run_xml(
+    input_path: str,
+    input_stream_tensor: torch.Tensor,
+    basic_stream_tensor: torch.Tensor,
+) -> None:
     kernel_path = compile_xml(
         "xml_parser",
         input_path,
@@ -293,7 +294,13 @@ def run_xml(input_path, input_stream_tensor, basic_stream_tensor):
             basic_stream_tensor,
         )
 
-def run_bitgen(input_path, regex, regex_from_file=False, is_xml = False):
+
+def run_bitgen(
+    input_path: str,
+    regex: str,
+    regex_from_file: bool = False,
+    is_xml: bool = False,
+) -> None:
     # Load input stream
     input_stream = load_input_stream(input_path)
 
@@ -302,7 +309,7 @@ def run_bitgen(input_path, regex, regex_from_file=False, is_xml = False):
     if input_size:
         MyLogger.info(f"[Inputstream]: Limit input stream length to {input_size} bytes")
         input_stream = input_stream[:input_size]
-    input_stream_tensor = torch.ByteTensor(list(input_stream))
+    input_stream_tensor: torch.Tensor = torch.ByteTensor(list(input_stream))
 
     # Replicate input stream
     repeat_input_num = cfg.GLOBAL_CONFIG["repeat_input"]
@@ -329,7 +336,6 @@ def run_bitgen(input_path, regex, regex_from_file=False, is_xml = False):
         MyLogger.info(
             f"[Inputstream]: Split input_stream_tensor shape: {input_stream_tensor.shape}"
         )
-        # raise NotImplementedError
 
     # Transpose input stream to bitstream
     print("Transpose")
@@ -350,16 +356,13 @@ def run_bitgen(input_path, regex, regex_from_file=False, is_xml = False):
         )
         regex_group_list = group_regex_in_list(
             regex_list,
-            regex_group_number=cfg.GLOBAL_CONFIG["regex_group_number"]
+            regex_group_number=cfg.GLOBAL_CONFIG["regex_group_number"],
         )
-        # for a in regex_group_list:
-        #    print(a)
         run_bitgen_group_list(
             regex_group_list, input_path, input_stream_tensor, basic_stream_tensor
         )
     else:
         # Regex string
-        assert isinstance(regex, str)
         print("Regex string")
         run_bitgen_str(
             regex,
@@ -369,7 +372,7 @@ def run_bitgen(input_path, regex, regex_from_file=False, is_xml = False):
         )
 
 
-def main():
+def main() -> None:
     args_parser = argparse.ArgumentParser(
         description="Benchmarking automata-compiler",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
@@ -633,7 +636,7 @@ def main():
     # Execution config
     cfg.GLOBAL_CONFIG["warmup_iters"] = args.warmup_iters
     cfg.GLOBAL_CONFIG["exec_iters"] = args.exec_iters
-    cfg.GLOBAL_CONFIG["dry_run"] = args.dry_run
+    cfg.GLOBAL_CONFIG["dry_run"] = bool(args.dry_run)
     cfg.GLOBAL_CONFIG["only_output_groupings"] = args.only_output_groupings
 
     # Regex config

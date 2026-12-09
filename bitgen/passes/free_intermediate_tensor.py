@@ -1,22 +1,21 @@
-from typing import cast
+from ..inst import BsAssign, BsIf, BsInst, BsWhile, OperandValue, VarNameMap
 
-from bitgen.inst.inst_block_if import BsIf
-from bitgen.inst.inst_block_while import BsWhile
 
-from ..inst import BsInst, BsInstType, BsAssign
+def _pos_key(item: tuple[BsAssign, int]) -> int:
+    return item[1]
 
 
 class free_intermediate_tensor_pass:
-    def __init__(self):
-        self.pass_name = "free_intermediate_tensor"
-        self.var_none_id = None
+    def __init__(self) -> None:
+        self.pass_name: str = "free_intermediate_tensor"
+        self.var_none_id: int | None = None
         self.var_define_pos: dict[int, int] = {}
         self.var_last_used: dict[int, int] = {}
 
-    def define_var(self, var: int, inst_id: int):
+    def define_var(self, var: int, inst_id: int) -> None:
         self.var_define_pos[var] = inst_id
 
-    def use_var(self, var: int | list[BsInst] | BsInst | str | None, inst_id: int):
+    def use_var(self, var: OperandValue, inst_id: int) -> None:
         if not isinstance(var, int):
             return
         if var in self.var_last_used:
@@ -25,17 +24,18 @@ class free_intermediate_tensor_pass:
         else:
             self.var_last_used[var] = inst_id
 
-    def add_to_use(self, inst: BsInst, inst_id: int):
-        if inst.type == BsInstType.IF:
-            for body_1_inst in cast(BsIf, inst).body_1.body:
+    def add_to_use(self, inst: BsInst, inst_id: int) -> None:
+        if isinstance(inst, BsIf):
+            for body_1_inst in inst.body_1.body:
                 self.add_to_use(body_1_inst, inst_id)
-            assert cast(BsIf, inst).body_2 != None
-            for body_2_inst in cast(BsIf, inst).body_2.body: # pyright: ignore[reportOptionalMemberAccess]
+            body_2 = inst.body_2
+            assert body_2 is not None
+            for body_2_inst in body_2.body:
                 self.add_to_use(body_2_inst, inst_id)
             return
 
-        if inst.type == BsInstType.WHILE:
-            for body_inst in cast(BsWhile, inst).body.body:
+        if isinstance(inst, BsWhile):
+            for body_inst in inst.body.body:
                 self.add_to_use(body_inst, inst_id)
             return
 
@@ -48,7 +48,7 @@ class free_intermediate_tensor_pass:
             self.use_var(operands[0], inst_id)
         return
 
-    def add_to_define(self, inst: BsInst, inst_id: int):
+    def add_to_define(self, inst: BsInst, inst_id: int) -> None:
         ret = inst.ret
         if isinstance(ret, tuple):
             for r in ret:
@@ -56,9 +56,12 @@ class free_intermediate_tensor_pass:
         else:
             self.define_var(ret, inst_id)
 
-    def run(self, insts: list[BsInst], var_name_map: dict[int | str | tuple[int, ...], str]) -> tuple[list[BsInst], dict[int | str | tuple[int, ...], str]]:
-        self.var_none_id = len(var_name_map)
-        var_name_map[self.var_none_id] = "None"
+    def run(
+        self, insts: list[BsInst], var_name_map: VarNameMap
+    ) -> tuple[list[BsInst], VarNameMap]:
+        var_none_id = len(var_name_map)
+        self.var_none_id = var_none_id
+        var_name_map[var_none_id] = "None"
         new_insts = insts.copy()
         for inst_id, inst in enumerate(insts):
             self.add_to_use(inst, inst_id)
@@ -66,15 +69,14 @@ class free_intermediate_tensor_pass:
 
         update_insts: dict[BsAssign, int] = {}
         for var in self.var_define_pos:
-            # print(f"check {self.var_name_map[var]}")
             if var in self.var_last_used:
-                inst = BsAssign((self.var_none_id,), var)
-                update_insts[inst] = self.var_last_used[var]
-                # print(f"remove {var_name_map[var]} at {self.var_last_used[var]}" )
+                assign_inst = BsAssign((var_none_id,), var)
+                update_insts[assign_inst] = self.var_last_used[var]
 
         # Sort by inst_pos
-        update_insts = {k: v for k, v in sorted(update_insts.items(), key=lambda item: item[1], reverse=True)}
-        for inst, inst_id in update_insts.items():
-            # print(f"insert {var_name_map[inst.ret]} at {inst_id}")
-            new_insts.insert(inst_id + 1, inst)
+        update_insts = {
+            k: v for k, v in sorted(update_insts.items(), key=_pos_key, reverse=True)
+        }
+        for assign_inst, inst_id in update_insts.items():
+            new_insts.insert(inst_id + 1, assign_inst)
         return new_insts, var_name_map
