@@ -14,17 +14,17 @@ bs_debug: bool = False
 
 def swap_endian(value: np.uint32) -> np.uint32:
     # Ensure value is treated as 32-bit unsigned
-    val = int(value) & 0xFFFFFFFF
+    value &= 0xFFFFFFFF
 
     # Extract and shift each byte
-    byte0 = (val & 0x000000FF) << 24
-    byte1 = (val & 0x0000FF00) << 8
-    byte2 = (val & 0x00FF0000) >> 8
-    byte3 = (val & 0xFF000000) >> 24
+    byte0 = (value & 0x000000FF) << 24
+    byte1 = (value & 0x0000FF00) << 8
+    byte2 = (value & 0x00FF0000) >> 8
+    byte3 = (value & 0xFF000000) >> 24
 
     # Combine the shifted bytes
     swapped = byte0 | byte1 | byte2 | byte3
-    return np.uint32(swapped)
+    return swapped
 
 class Bitstream:
 
