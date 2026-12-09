@@ -451,4 +451,11 @@ Local Memory Spilling Requests	5,494,700
 
 ```
 ncu --kernel-name "KernelGenerated" --launch-skip 5 --set full --launch-count 1 -f -o profilebrill3  python /BitGen/scripts/run_bitgen.py -f=/BitGen/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex -i=/BitGen/datasets/ANMLZoo/Brill/inputs/brill_1MB.input --input-size=1000000 --repeat-input=1 --multi-input=1 --split-input=1 --regex_num_from_file=-1 --regex_group_number=100 --parallel_compile_parabix=1 --parallel_compile_cuda_lto=0 --warmup_iters=8 --exec_iters=8 --backend=cuda --parallel_compile_cuda=1 --regex_group_number=512 --cuda-register-num=48 --cuda_block_size=256 --pass-cc-advanced=1 --pass-cc-advanced-max=16 --pass-short-circuit=1 --pass-short-circuit-interval=4 --pass-short-circuit-syncpoint=1 --pass-graph-break=-1 --pass-zbs-syncthreads-or=true --cuda_register_usage_level=true
+
+----- Timing Data -----
+  group   exe   app       name  exec_num   duration  avg_duration  input_size    throughput
+0  None  None  None  transpose         8   0.324560      0.040570    0.953674  24071.049926
+1  None  None  None  run_regex         8  81.809771     10.226221    0.953674     95.495928
 ```
+
+Optimising cuda register usage level more aggressively makes no good change, still spillover
