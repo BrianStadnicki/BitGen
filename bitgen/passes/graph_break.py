@@ -402,7 +402,7 @@ class graph_break_pass:
                 insts_while_body = inst_whole.body.body
                 self.run_in_while_loop(insts_while_body, var_name_map)
 
-        new_insts = []
+        new_insts: list[BsInst] = []
         for insts_subgraph in insts_subgraphs:
             new_insts += insts_subgraph
             new_insts.append(BsGraphBreak())
@@ -609,7 +609,7 @@ class graph_break_pass:
                 )
                 inst_whole.body.body = insts_while_body_new
 
-        new_insts = []
+        new_insts: list[BsInst] = []
         for insts_subgraph in insts_subgraphs:
             new_insts += insts_subgraph
             new_insts.append(BsGraphBreak())

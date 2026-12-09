@@ -55,7 +55,7 @@ class print_computation_graph_pass:
         # Adjust figure size based on the number of nodes
         num_nodes = len(nodes)
         fig_size = float(max(16, num_nodes))
-        plt.figure(figsize=(fig_size, fig_size))
+        plt.figure(figsize=(fig_size, fig_size)) #type: ignore
 
         A.draw(
             self.save_path,

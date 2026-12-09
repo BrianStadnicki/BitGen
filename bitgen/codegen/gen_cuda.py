@@ -308,7 +308,7 @@ class CudaGenerator(Generator):
                     tmp_stream_map[tmp_offset] = [inst.ret]
                 stream_define_insts.append(inst)
             elif isinstance(inst, BsWhile):
-                for sub_inst_id, sub_inst in enumerate(inst.body.body):
+                for _, sub_inst in enumerate(inst.body.body):
                     if isinstance(sub_inst, BsStreamDefine):
                         sub_inst.stream_index = f"n_unit_basic * {self.tmp_streams_num}"
                         self.tmp_streams_num += 1

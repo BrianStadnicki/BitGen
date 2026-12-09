@@ -64,7 +64,7 @@ class Bitstream:
 
     def get_count_array(self) -> NDArray[np.intp]:
         assert self.data.ndim == 4
-        non_zero_count = np.count_nonzero(self.data, axis=-1)
+        non_zero_count: int | NDArray[np.intp] = np.count_nonzero(self.data, axis=-1)
         result: NDArray[np.intp] = np.sum(non_zero_count, axis=(0, 1))
         return result
 
@@ -199,10 +199,10 @@ def transpose_bytestream_to_bitstream(
         # print("input_padded", input_padded.shape)
         # print("bitstreams", bitstreams.shape)
         # Warmup
-        for i in range(8):
+        for _ in range(8):
             byte_stream_transpose(input_padded, bitstreams)
         # Run
-        for i in range(8):
+        for _ in range(8):
             with global_timer.time("transpose"):
                 byte_stream_transpose(input_padded, bitstreams)
 
@@ -258,6 +258,6 @@ def transpose_bytestream_to_bitstream_py(
         # print("bitstreams_np_u32_2", bitstreams_np_u32_2)
         # print("bitstreams_np_u32_2", bitstreams_np_u32_2.shape)
         bitstreams_np = bitstreams_np_u32_2
-    bitstreams = torch.from_numpy(bitstreams_np).cuda()
+    bitstreams = torch.from_numpy(bitstreams_np).cuda() # pyright: ignore[reportUnknownMemberType]
     bitstreams = bitstreams.contiguous()
     return bitstreams
