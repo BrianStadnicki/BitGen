@@ -61,13 +61,13 @@ class BsWhile(BsInst):
 
         if graph_break_type == -1:
             codes.append(f"{indent}if (threadIdx.x == 0) {{loop_counter = 0;}}")
-            codes.append(f"{indent}while (!block_all_zeros{"3" if cfg.GLOBAL_CONFIG["pass_zbs_syncthreads_or"] else ""}({condition_name}, &zero_flag)) {{")
+            codes.append(f"{indent}while (!block_all_zeros_{cfg.GLOBAL_CONFIG["pass_zbs_skipping"]}({condition_name}, &zero_flag)) {{")
             codes.append(
                 f"{indent}    if (threadIdx.x == 0) {{ loop_counter +=1 ; }}"
             )
         else:
             codes.append(
-                f"{indent}while (!bs_all_zeros{"2" if cfg.GLOBAL_CONFIG["pass_zbs_syncthreads_or"] else ""}({condition_name}, n_unit_basic)) {{"
+                f"{indent}while (!bs_all_zeros_{cfg.GLOBAL_CONFIG["pass_zbs_skipping"]}({condition_name}, n_unit_basic)) {{"
             )
         indent2 = indent + "    "
         indent3 = indent2 + "    "

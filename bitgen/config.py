@@ -1,4 +1,6 @@
-from typing import TypedDict
+from typing import Literal, TypedDict
+
+type zbs_config =  Literal["default", "syncthreads_or", "warp_vote"]
 
 class Config(TypedDict):
     warmup_iters: int
@@ -35,7 +37,7 @@ class Config(TypedDict):
     parallel_compile_cuda: int
     parallel_compile_cuda_lto: int
     backend: str
-    pass_zbs_syncthreads_or: bool
+    pass_zbs_skipping: zbs_config
     
 
     # Backend config: CUDA
@@ -94,7 +96,7 @@ GLOBAL_CONFIG: Config = {
     "parallel_compile_parabix": 0,
     "parallel_compile_cuda": 0,
     "parallel_compile_cuda_lto": 0,
-    "pass_zbs_syncthreads_or": False,
+    "pass_zbs_skipping": "default",
     "backend": "cuda",
 
     # Backend config: CUDA

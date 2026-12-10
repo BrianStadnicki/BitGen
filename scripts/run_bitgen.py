@@ -1,6 +1,6 @@
 
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, get_args
 import pandas as pd
 import re._parser
 import os
@@ -539,11 +539,12 @@ def main() -> None:
         help="Interval to insert short circuit.",
     )
     args_parser.add_argument(
-            "--pass-zbs-syncthreads-or",
-            default=False,
-            type=bool,
-            help="Use optimised ZBS check with __syncthreads_or",
-        )
+        "--pass-zbs-skipping",
+        default="default",
+        type=str,
+        choices=list(get_args(cfg.zbs_config.__value__)),
+        help="Set ZBS check type",
+    )
     args_parser.add_argument(
         "--pass-short-circuit-interval-disable",
         default=0,
@@ -668,7 +669,7 @@ def main() -> None:
     cfg.GLOBAL_CONFIG["parallel_compile_parabix"] = args.parallel_compile_parabix
     cfg.GLOBAL_CONFIG["parallel_compile_cuda"] = args.parallel_compile_cuda
     cfg.GLOBAL_CONFIG["parallel_compile_cuda_lto"] = args.parallel_compile_cuda_lto
-    cfg.GLOBAL_CONFIG["pass_zbs_syncthreads_or"] = args.pass_zbs_syncthreads_or
+    cfg.GLOBAL_CONFIG["pass_zbs_skipping"] = args.pass_zbs_skipping
 
     cfg.GLOBAL_CONFIG["backend"] = args.backend
 
