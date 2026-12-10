@@ -1,6 +1,6 @@
 from typing import Literal, TypedDict
 
-type zbs_config =  Literal["default", "syncthreads_or", "warp_vote"]
+type zbs_config =  Literal["default", "syncthreads_or"]
 
 class Config(TypedDict):
     warmup_iters: int
