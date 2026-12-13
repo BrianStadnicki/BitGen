@@ -158,6 +158,16 @@ static __device__ __forceinline__ uint32_t bs_xor(uint32_t op1, uint32_t op2) {
   return result;
 }
 
+static __device__ __forceinline__ uint32_t bs_add(uint32_t op1, uint32_t op2) {
+  uint32_t result = op1 + op2;
+#ifdef DEBUG_PRINT
+  print_uint32_binary_debug("    bs_add op1: ", op1);
+  print_uint32_binary_debug("    bs_add op2: ", op2);
+  print_uint32_binary_debug("bs_add result: ", result);
+#endif
+  return result;
+}
+
 // static __device__ __forceinline__ uint32_t bs_scan_thru(uint32_t op1,
 //                                                         uint32_t op2) {
 //   // TODO(tge): Implement this function

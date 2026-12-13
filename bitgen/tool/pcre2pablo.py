@@ -2,6 +2,7 @@ import argparse
 import os
 import subprocess
 from .command_tool import exe_command
+import bitgen.config as cfg
 
 
 cuurent_dir: str = os.path.dirname(os.path.abspath(__file__))
@@ -17,7 +18,7 @@ def pcre2pablo(pcre: str, pablo: str) -> str:
         f"-print-pablo={pablo}",
         "-c",
         "-if-insertion-gap=2147483647",
-        "-disable-matchstar",
+        "-disable-matchstar" if not cfg.GLOBAL_CONFIG["matchstar"] else "",
         "-disable-Unicode-linebreak",
         # "-disable-log2-bounded-repetition",
         # "-disable-Unicode-matchstar",
@@ -35,7 +36,7 @@ def pcrefile2pablo(pcre_file_path: str, pablo: str) -> subprocess.CompletedProce
         f"-print-pablo={pablo}",
         "-c",
         "-if-insertion-gap=2147483647",
-        "-disable-matchstar",
+        "-disable-matchstar" if not cfg.GLOBAL_CONFIG["matchstar"] else "",
         "-disable-Unicode-linebreak",
         # "-disable-log2-bounded-repetition",
         # "-disable-Unicode-matchstar",

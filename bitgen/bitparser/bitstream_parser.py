@@ -241,7 +241,7 @@ class BitstreamParser:
                 var_right_1 = self.get_var(arguments_right[1])
                 var_right_2 = self.get_var(arguments_right[2])
                 inst = BsMatchStar((var_right_1, var_right_2), var_left)
-                raise NotImplementedError("MatchStar is not implemented")
+                # raise NotImplementedError("MatchStar is not implemented")
             elif arguments_right[0] == BsInstType.SCANTHRU:
                 assert isinstance(arguments_right[2], str)
                 var_right_1 = self.get_var(arguments_right[1])

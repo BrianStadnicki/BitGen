@@ -39,6 +39,7 @@ class Config(TypedDict):
     backend: str
     pass_zbs_skipping: zbs_config
     funnelshift_r: bool
+    matchstar: bool
     
 
     # Backend config: CUDA
@@ -100,6 +101,7 @@ GLOBAL_CONFIG: Config = {
     "pass_zbs_skipping": "default",
     "funnelshift_r": False,
     "backend": "cuda",
+    "matchstar": False,
 
     # Backend config: CUDA
     "block_size": (0, 0, 0),

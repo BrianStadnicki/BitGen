@@ -616,7 +616,13 @@ def main() -> None:
         type=bool,
         help="Use __funnelshift_r for get_value_with_bit_offset_right"
     )
-    
+
+    args_parser.add_argument(
+            "--matchstar",
+            default=False,
+            type=bool,
+            help="Use matchstar instead of a bit program"
+        )
 
     
     # Debug config
@@ -678,6 +684,7 @@ def main() -> None:
     cfg.GLOBAL_CONFIG["parallel_compile_cuda_lto"] = args.parallel_compile_cuda_lto
     cfg.GLOBAL_CONFIG["pass_zbs_skipping"] = args.pass_zbs_skipping
     cfg.GLOBAL_CONFIG["funnelshift_r"] = args.funnelshift_r
+    cfg.GLOBAL_CONFIG["matchstar"] = args.matchstar
 
     cfg.GLOBAL_CONFIG["backend"] = args.backend
 
