@@ -38,6 +38,7 @@ class Config(TypedDict):
     parallel_compile_cuda_lto: int
     backend: str
     pass_zbs_skipping: zbs_config
+    funnelshift_r: bool
     
 
     # Backend config: CUDA
@@ -97,6 +98,7 @@ GLOBAL_CONFIG: Config = {
     "parallel_compile_cuda": 0,
     "parallel_compile_cuda_lto": 0,
     "pass_zbs_skipping": "default",
+    "funnelshift_r": False,
     "backend": "cuda",
 
     # Backend config: CUDA

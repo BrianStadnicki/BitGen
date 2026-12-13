@@ -315,7 +315,7 @@ class cc_advance_pass:
                             new_inst_adv = BsAdvance(
                                 (align_to_operand, offset), new_ret_id
                             )
-                            new_inst_adv.operation = "BSAdvanceRightFunctionSync"
+                            new_inst_adv.operation = "BSAdvanceRightFunctionSync" + ("_fs" if cfg.GLOBAL_CONFIG["funnelshift_r"] else "")
                             is_result_or = True
                         else:
                             new_inst_adv.operation = "BSAdvanceLeftFunctionSync"

@@ -1,12 +1,13 @@
 from typing import Literal
 
 from .inst import BsInst, BsInstType
+import bitgen.config as cfg
 
 
 class BsAdvance(BsInst):
     def __init__(self, operands: tuple[int, int], ret: int = 0) -> None:
         super().__init__(BsInstType.ADVANCE, operands, ret)
-        self.operation = "BSAdvanceRightFunctionSync"
+        self.operation = "BSAdvanceRightFunctionSync" + ("_fs" if cfg.GLOBAL_CONFIG["funnelshift_r"] else "")
         self.n_operand = 2
         self.operand1: int = operands[0]
         self.operand2: int = int(operands[1])

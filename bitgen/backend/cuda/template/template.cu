@@ -226,18 +226,6 @@ get_value_with_bit_offset_right2(uint32_t *advance_memory, int offset) {
   return __funnelshift_r(bs_value, bs_value_prev, bit_offset);
 }
 
-static __device__ __forceinline__ uint32_t BSAdvanceRightFunction(
-    uint32_t bs_input, uint32_t n_bits, uint32_t *advance_memory) {
-  // Write to anoterh chunk of memory, exchange data with other threads in the
-  // same CTA return bs_input+1;
-  // TODO(tge): Fix unit_id and advance_memory_size=
-  uint32_t result = get_value_with_bit_offset_right(advance_memory, n_bits);
-#ifdef DEBUG_PRINT
-  print_uint32_binary_debug("    bs_advance op1: ", bs_input);
-  print_uint32_binary_debug("bs_advance result: ", result);
-#endif
-  return result;
-}
 static __device__ __forceinline__ uint32_t BSAdvanceRightFunctionSync(
     uint32_t bs_input, uint32_t n_bits, uint32_t *advance_memory) {
   // Write to anoterh chunk of memory, exchange data with other threads in the
@@ -247,6 +235,22 @@ static __device__ __forceinline__ uint32_t BSAdvanceRightFunctionSync(
   advance_memory[threadIdx.x] = bs_input;
   __syncthreads();
   uint32_t result = get_value_with_bit_offset_right(advance_memory, n_bits);
+#ifdef DEBUG_PRINT
+  print_uint32_binary_debug("    bs_advance op1: ", bs_input);
+  print_uint32_binary_debug("bs_advance result: ", result);
+#endif
+  return result;
+}
+
+static __device__ __forceinline__ uint32_t BSAdvanceRightFunctionSync_fs(
+    uint32_t bs_input, uint32_t n_bits, uint32_t *advance_memory) {
+  // Write to anoterh chunk of memory, exchange data with other threads in the
+  // same CTA return bs_input+1;
+  // TODO(tge): Fix unit_id and advance_memory_size
+  __syncthreads();
+  advance_memory[threadIdx.x] = bs_input;
+  __syncthreads();
+  uint32_t result = get_value_with_bit_offset_right2(advance_memory, n_bits);
 #ifdef DEBUG_PRINT
   print_uint32_binary_debug("    bs_advance op1: ", bs_input);
   print_uint32_binary_debug("bs_advance result: ", result);
