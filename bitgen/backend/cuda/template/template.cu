@@ -195,12 +195,13 @@ static __device__ __forceinline__ uint32_t bs_add(uint32_t op1, uint32_t op2) {
 //   __syncthreads();
 // }
 
-// static __device__ __forceinline__ uint32_t bs_match_star(uint32_t op1,
-//                                                          uint32_t op2) {
-//   // TODO(tge): Implement this function
-//   uint32_t result = op1;
-//   return result;
-// }
+static __device__ __forceinline__ uint32_t bs_match_star(uint32_t op1,
+                                                          uint32_t op2) {
+   uint32_t t0 = op1 & op2;
+   uint32_t t1 = t0 + op2;
+   uint32_t t2 = t1 ^ op2;
+   return t2 | op1;
+ }
 
 static __device__ __forceinline__ uint32_t
 get_value_with_bit_offset_right(uint32_t *advance_memory, int offset) {
