@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y \
     sudo time vim
 RUN add-apt-repository ppa:ubuntu-toolchain-r/test && \
     apt-get update
-RUN apt-get install -y gcc-13 g++-13
+RUN apt-get install -y gcc-13 g++-13 llvm-13
 
 # ngAP
 RUN apt-get install -y libtbb2-dev
@@ -26,7 +26,7 @@ RUN wget https://github.com/Kitware/CMake/releases/download/v3.24.1/cmake-3.24.1
 
 # Hyperscan
 RUN apt-get install -y ragel nasm libsqlite3-dev pkg-config libgraphviz-dev
-RUN apt-get install -y libboost-all-dev
+RUN apt-get install -y libz3-dev z3 libicu-dev
 RUN echo "deb http://dk.archive.ubuntu.com/ubuntu/ xenial main" |  tee -a /etc/apt/sources.list
 RUN echo "deb http://dk.archive.ubuntu.com/ubuntu/ xenial universe" |  tee -a /etc/apt/sources.list
 # RUN apt-get update && apt-get install -y g++-5 gcc-5 
@@ -54,6 +54,15 @@ RUN conda env create -f environment.yaml -y \
 
 RUN echo "source /opt/conda/etc/profile.d/conda.sh && conda activate bitgen-py313" >> /root/.bashrc
 RUN echo "export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libstdc++.so.6" >> /root/.bashrc
+
+RUN wget https://archives.boost.io/release/1.86.0/source/boost_1_86_0.tar.gz \
+    && tar -zxvf boost_1_86_0.tar.gz \
+    && cd boost_1_86_0 \
+    && ./bootstrap.sh --prefix=/opt/boost-1.86 --with-libraries=system,filesystem,iostreams,regex \
+    && ./b2 -j"$(nproc)" variant=release link=shared threading=multi cxxstd=17 \
+     --layout=system install \
+    && cd ../ \
+    && rm boost_1_86_0.tar.gz
 
 CMD ["bash", "--login"]
 

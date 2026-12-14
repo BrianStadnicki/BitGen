@@ -6,5 +6,6 @@
     "python.analysis.autoSearchPaths": true,
     "python.analysis.languageServerMode": "full",
     "python.analysis.typeCheckingMode": "strict",
-    "cmake.sourceDirectory": "/workspaces/BitGen/hscompile"
+    "cmake.sourceDirectory": "/workspaces/BitGen/hscompile",
+    "terminal.integrated.scrollback": 20000
 }

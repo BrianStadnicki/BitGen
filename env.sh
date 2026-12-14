@@ -6,7 +6,7 @@ cur_dir=$(cd `dirname ${fullpath}`; pwd)
 export PYTHONUNBUFFERED=1
 
 export BITGEN_ROOT=${cur_dir}
-export PATH=${BITGEN_ROOT}/parabix-devel/build:$PATH             # icgrep
+export PATH=${BITGEN_ROOT}/parabix-devel/build/bin:$PATH             # icgrep
 export PATH=${BITGEN_ROOT}/hscompile/build:$PATH             # hscompile
 export PATH=${BITGEN_ROOT}/ngAP/code/build/bin:$PATH     # ngap
 export PATH=${BITGEN_ROOT}/VASim:$PATH                     # VASim
