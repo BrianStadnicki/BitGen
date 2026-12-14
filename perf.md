@@ -485,9 +485,52 @@ LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/data
 # Matchstar
 
 ```
-LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets_small/snort_small.regex     -i=${BITGEN_ROOT}/datasets_small/snort_10KB.input     --input-size=10000 --repeat-input=100000 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=2     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r=true --matchstar=true
+ LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Snort/regex/snort.1chip.fix.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets_small/snort_10KB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r=true
+
+
+Validation Failed: bs_count: 675900, icgrep_count: 675700
+
+----- Timing Data -----
+  group   exe   app       name  exec_num   duration  avg_duration  input_size    throughput     count  ref_count  check
+0  None  None  None  transpose         8   0.119757      0.014970    0.953674  65236.270046       NaN        NaN    NaN
+1  None  None  None  run_regex         8  38.843784      4.855473    0.953674    201.126131  675900.0   675700.0  False
+Total count: 675900.0
+Total count ref: 675700.0
 ```
 
 ```
-LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Snort/regex/snort.1chip.fix.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets_small/snort_10KB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r=true
+ LOG=DEBUG python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Snort/regex/snort.1chip.fix.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets_small/snort_10KB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r=true --matchstar=true
+
+Validation Failed: bs_count: 676150, icgrep_count: 675700
+
+----- Timing Data -----
+  group   exe   app       name  exec_num   duration  avg_duration  input_size    throughput     count  ref_count  check
+0  None  None  None  transpose         8   0.117763      0.014720    0.953674  66340.871029       NaN        NaN    NaN
+1  None  None  None  run_regex         8  34.619172      4.327397    0.953674    225.669753  676150.0   675700.0  False
 ```
+
+Improved throughput by a bit, but count wrong still
+
+```
+python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_1MB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r=true
+
+Validation Failed: bs_count: 452788, icgrep_count: 116897
+
+----- Timing Data -----
+  group   exe   app       name  exec_num    duration  avg_duration  input_size    throughput     count  ref_count  check
+0  None  None  None  transpose         8    0.114431      0.014304    0.953674  68272.583429       NaN        NaN    NaN
+1  None  None  None  run_regex         8  158.366855     19.795857    0.953674     49.331661  452788.0   116897.0  False
+```
+
+```
+python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_1MB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r=true --matchstar=true
+
+Validation Failed: bs_count: 29300, icgrep_count: 116897
+
+----- Timing Data -----
+  group   exe   app       name  exec_num   duration  avg_duration  input_size    throughput    count  ref_count  check
+0  None  None  None  transpose         8   0.121881      0.015235    0.953674  64099.408685      NaN        NaN    NaN
+1  None  None  None  run_regex         8  38.028036      4.753504    0.953674    205.440533  29300.0   116897.0  False
+```
+
+4x throughput improvement but very wrong match count

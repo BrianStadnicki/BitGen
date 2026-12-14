@@ -216,7 +216,7 @@ class CUDA_Kernel:
             compute_capability = f"sm_{compute_capability}"
             output_type = "cubin"
         register_num = cfg.GLOBAL_CONFIG["cuda_register_num"]
-        cmd_template = f"nvcc -std=c++17 -O3 -use_fast_math --ptxas-options=-v -Xptxas -O3 -rdc=true -{output_type} -arch={compute_capability}"
+        cmd_template = f"nvcc -std=c++17 -O3 -use_fast_math -Xcudafe --diag_suppress=177 --ptxas-options=-v -Xptxas -O3 -rdc=true -{output_type} -arch={compute_capability}"
         if cfg.GLOBAL_CONFIG["cuda_register_usage_level"]:
             cmd_template += "-Xptxas=register-usage-level=10"
         if not use_lto:
