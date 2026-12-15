@@ -73,8 +73,8 @@ class BsIf(BsInst):
 
     def __str__(self) -> str:
         if self.body_2 is None:
-            return f"If[{self.body_1}]"
-        return f"If[{self.body_1}, {self.body_2}]"
+            return f"If({self.condition})[{self.body_1}]"
+        return f"If({self.condition})[{self.body_1}, {self.body_2}]"
 
     def __repr__(self) -> str:
         return self.__str__()

@@ -39,6 +39,13 @@ class BsInstType(Enum):
     STREAMDEFINE = 20
     SCANTHRUSTREAM = 21
     STR = 22
+    INFILE = 23
+    TERMINATEAT = 24
+    ATEOF = 25
+    INCLUSIVESPAN = 26
+    LOOKAHEAD = 27
+    REPEAT = 28
+    PASS = 29
 
 
 class BsInst:
@@ -106,10 +113,10 @@ class BsInst:
         return ""
 
     def __str__(self) -> str:
-        return self.__class__.__name__
+        return f"({self.__class__.__name__}: {self.operands} -> {self.ret})"
 
     def __repr__(self) -> str:
-        return self.__class__.__name__
+        return f"({self.__class__.__name__}: {self.operands} -> {self.ret})"
     
     def deepcopy(self) -> Self:
         return copy.deepcopy(self)
@@ -137,3 +144,4 @@ def get_max_advance_offset(insts: list[BsInst]) -> int:
     if max_advance_offset != 0:
         max_advance_offset = math.ceil(max_advance_offset / 32)
     return max_advance_offset
+

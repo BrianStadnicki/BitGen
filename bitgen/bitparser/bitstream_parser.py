@@ -23,6 +23,7 @@ from .. import config as cfg
 
 import re
 from enum import Enum
+import lark
 
 operation_name_map: dict[str, BsInstType] = {
     "~": BsInstType.NOT,
@@ -308,6 +309,10 @@ class BitstreamParser:
             codes = f.read().split("\n")
             insts.extend(self.parse_lines(codes))
 
+        parser: lark.Lark = lark.Lark.open("icgrep2.lark") # pyright: ignore[reportUnknownMemberType]
+        tree: lark.ParseTree = parser.parse(open(file_path, "r").read()) # pyright: ignore[reportUnknownMemberType]
+        insts.extend(TreeToBitstream().transform(tree))
+
         if cfg.GLOBAL_CONFIG["backend"] == "cuda":
             var_result_stream = self.add_var("bs_result_stream")
             assert isinstance(insts[-1].ret, int)
@@ -319,3 +324,168 @@ class BitstreamParser:
 
         # print("insts:", insts)
         return insts
+
+@lark.v_args(inline=True) # pyright: ignore[reportUnknownMemberType]
+class TreeToBitstream(lark.Transformer[lark.Token, list[tuple[str, list[BsInst]]]]):
+    INT = int
+    int_literal = int
+    IDENT = str
+    KERNEL_NAME = str
+    BINDING_NAME = str
+    TYPE_NAME = str
+
+    def __init__(self) -> None:
+        self.var_name_map: VarNameMap = {}
+        self.name_var_map: dict[str, int] = {}
+
+    def add_var(self, var_name: str) -> int:
+        if var_name not in self.name_var_map:
+            var_id = len(self.name_var_map)
+            self.name_var_map[var_name] = var_id
+            self.var_name_map[var_id] = var_name
+        return self.name_var_map[var_name]
+
+    def get_var(self, var_name: str) -> int:
+        if var_name in self.name_var_map:
+            return self.name_var_map[var_name]
+        else:
+            raise ValueError("Invalid variable name: " + var_name)
+
+    def var(self, name: str) -> int:
+        return self.add_var(name)
+
+    def bit_not(self, op1: int) -> tuple[BsInstType, int]:
+        return (BsInstType.NOT, op1)
+
+    def bit_or(self, op1: int, op2: int) -> tuple[BsInstType, int, int]:
+        return (BsInstType.OR, op1, op2)
+
+    def bit_and(self, op1: int, op2: int) -> tuple[BsInstType, int, int]:
+        return (BsInstType.AND, op1, op2)
+
+    def bit_xor(self, op1: int, op2: int) -> tuple[BsInstType, int, int]:
+        return (BsInstType.XOR, op1, op2)
+
+    def Advance(self, op1: int, op2: int) -> tuple[BsInstType, int, int]:
+        return (BsInstType.ADVANCE, op1, op2)
+
+    def MatchStar(self, op1: int, op2: int) -> tuple[BsInstType, int, int]:
+        return (BsInstType.MATCHSTAR, op1, op2)
+
+    def ScanThru(self, op1: int, op2: int) -> tuple[BsInstType, int, int]:
+        return (BsInstType.SCANTHRU, op1, op2)
+
+    def extract(self, var: str, i: int) -> int:
+        return self.add_var(f"{var}[{str(i)}]")
+
+    def ones(self, *args) -> int:
+        return self.add_var("1")
+
+    def zeroes(self, *args) -> int:
+        return self.add_var("0")
+
+    def empty_arg(self) -> int:
+        return -1
+
+    def call_args(self, *args) -> tuple[int, ...]:
+        for arg in args:
+            assert isinstance(arg, int), f"{args}"
+        return tuple(args)
+
+    def call(self, operation: str, args: tuple[int, ...]) -> int | tuple[str, tuple[int, ...]]:
+        if operation == "Int8" or operation == "Int16":
+            return args[0]
+        
+        for arg in args:
+            assert isinstance(arg, int), f"{args}"
+        return (operation, args)
+
+    def assign_stmt(self, ret: int, operation: int | tuple[BsInstType | str, int] | tuple[BsInstType | str, int, int] = -1) -> BsInst | str:
+        if isinstance(operation, tuple):
+            match operation[0]:
+                case BsInstType.NOT:
+                    assert len(operation) == 2
+                    return BsNot((operation[1],), ret)
+                case BsInstType.OR:
+                    assert len(operation) == 3
+                    return BsOr((operation[1], operation[2]), ret)
+                case BsInstType.AND:
+                    assert len(operation) == 3
+                    return BsAnd((operation[1], operation[2]), ret)
+                case BsInstType.XOR:
+                    assert len(operation) == 3
+                    return BsXor((operation[1], operation[2]), ret)
+                case BsInstType.ADVANCE:
+                    assert len(operation) == 3
+                    return BsAdvance((operation[1], operation[2]), ret)
+                case BsInstType.MATCHSTAR:
+                    assert len(operation) == 3
+                    return BsMatchStar((operation[1], operation[2]), ret)
+                case BsInstType.SCANTHRU:
+                    assert len(operation) == 3
+                    return BsScanThru((operation[1], operation[2]), ret)
+                case "Advance":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 2
+                    return BsAdvance(operation[1], ret)
+                case "MatchStar":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 2
+                    return BsMatchStar(operation[1], ret)
+                case "ScanThru":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 2
+                    return BsScanThru(operation[1], ret)
+                case "InFile":
+                    assert len(operation) == 2
+                    return BsAssign((operation[1],), ret)
+                case "TerminateAt":
+                    if len(operation) == 3:
+                        return BsInst(BsInstType.TERMINATEAT, (operation[1], operation[2],), ret)
+                    else:
+                        return BsInst(BsInstType.TERMINATEAT, (operation[1],), ret)
+                case "AtEOF":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 1
+                    return BsInst(BsInstType.ATEOF, operation[1], ret)
+                case "Sel":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 3 and isinstance(operation[1][0], int) and isinstance(operation[1][1], int) and isinstance(operation[1][2], int)
+                    return BsSel((operation[1][1], operation[1][2]), operation[1][0], ret) # pyright: ignore[reportUnknownArgumentType]
+                case "inclusivespan":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 2
+                    return BsInst(BsInstType.INCLUSIVESPAN, operation[1], ret)
+                case "Lookahead":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 2
+                    return BsInst(BsInstType.LOOKAHEAD, operation[1], ret)
+                case "Ternary":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 4
+                    return BsInst(BsInstType.TERNARY, operation[1], ret)
+                case "Repeat":
+                    assert isinstance(operation[1], tuple) and len(operation[1]) == 2
+                    return BsInst(BsInstType.REPEAT, operation[1], ret)
+                case _:
+                    raise AssertionError(f"Unmatched operation stmt {operation}")
+        else:
+            return BsAssign((operation,), ret)
+
+    def binding_list(self, *args):
+        return BsInst(BsInstType.PASS, (), -1)
+
+    def stream_binding(self, *args):
+        return BsInst(BsInstType.PASS, (), -1)
+
+    def if_stmt(self, condition: int, *args) -> BsIf:
+        return BsIf((BsBlock((args,)), None), condition)
+
+    def kernel(self, name: str, *args) -> tuple[str, tuple[BsInst, ...]]:
+        return (name, args)
+
+if __name__ == "__main__":
+    parser: lark.Lark = lark.Lark.open("icgrep2.lark") # pyright: ignore[reportUnknownMemberType]
+    tree: lark.ParseTree = parser.parse(open("icgrep2-example.pablo", "r").read()) # pyright: ignore[reportUnknownMemberType]
+    transformer = TreeToBitstream() # pyright: ignore[reportUnknownVariableType]
+    tree_kernels: lark.tree.Tree[list[tuple[str, list[BsInst]]]] = transformer.transform(tree) # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+    kernels: dict[str, list[BsInst]] = {}
+    for kernel in tree_kernels.children: # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+        kernels[kernel[0]] = kernel[1] # type: ignore
+        if kernel[0].startswith("ic"):
+            print(kernel[1])
+    # print(kernels)
+    # print(kernels.pretty())
+    # print(kernels.children[0]) # type: ignore
