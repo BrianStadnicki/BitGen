@@ -32,27 +32,21 @@ def exe_command(
             MyLogger.debug(f"Execute: {cmd}")
 
 
-    os.makedirs(
-        os.path.join(os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"]),
-        exist_ok=True,
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        check=check,
+        shell=shell,
+        env=os.environ,
     )
 
-    cmd_err = os.path.join(
-            os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"], "cmd_err.txt"
-        )
+    cached_module_path = cfg.GLOBAL_CONFIG.get("__cached_module_path")
+    if cached_module_path:
+        log_dir = os.path.join(os.getcwd(), cached_module_path)
+        os.makedirs(log_dir, exist_ok=True)
+        cmd_err = os.path.join(log_dir, "cmd_err.txt")
+        with open(cmd_err, "a", encoding="utf-8") as f_err:
+            f_err.write(f"#########################\n{cmd}\n{result.stderr or ''}\n")
 
-
-    with open(cmd_err, "a", encoding="utf-8") as f_err:
-        f_err.write(f"#########################\n{cmd}\n\n")
-        result = subprocess.run(
-            cmd,
-            capture_output=False,
-            text=True,
-            check=False,
-            shell=False,
-            env=os.environ,
-            stderr=f_err
-        )
-
-    
     return result

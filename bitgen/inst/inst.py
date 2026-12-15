@@ -90,6 +90,8 @@ class BsInst:
             return "0U"
         if operandname == "1":
             return "0xFFFFFFFF"
+        if operandname and operandname[0].isdigit():
+            return f"v_{operandname}"
         return operandname
 
     def update_var_define_map(self, ret: int | tuple[int, ...], var_define_map: VarDefineMap) -> bool:

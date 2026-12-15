@@ -53,6 +53,12 @@ class remove_alias_pass:
                 if ret_name == "output.matches" or ret_name.startswith(  # result
                     "basis"
                 ):  # basic stream
+                    operand = inst.operand1
+                    if isinstance(operand, (int, tuple)) and operand in self.alias:
+                        target = new_insts[inst_id]
+                        if isinstance(target, BsAssign):
+                            target.operand1 = self.alias[operand]
+                            target.operands = (self.alias[operand],)
                     continue
                 # while
                 if ret_name.startswith("test") or ret_name.startswith("accum"):

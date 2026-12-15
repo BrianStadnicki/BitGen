@@ -55,10 +55,14 @@ def get_icgrep_time(output: str) -> float:
 def get_icgrep_count(output: str) -> int:
     match = re.search(r"match_count\s*:\s*(\d+)", output)
     if match:
-        count_str = match.group(1)
-    else:
-        raise Exception(f"Failed to get icgrep count.\noutput: {output}")
-    return int(count_str)
+        return int(match.group(1))
+    stripped = output.strip()
+    if stripped.isdigit():
+        return int(stripped)
+    lines = [line.strip() for line in stripped.splitlines() if line.strip().isdigit()]
+    if lines:
+        return int(lines[-1])
+    raise Exception(f"Failed to get icgrep count.\noutput: {output}")
 
 
 def get_throughput(output: str) -> str:
@@ -95,9 +99,7 @@ def validation(
                 repeat=cfg.GLOBAL_CONFIG["repeat_input"],
                 input_size=cfg.GLOBAL_CONFIG["input_size"],
             )
-        print(icgrep_output)
         icgrep_count = get_icgrep_count(icgrep_output.stdout)
-        _ = get_throughput(icgrep_output.stdout)
         return icgrep_count
 
     multi_input = cfg.GLOBAL_CONFIG["multi_input"]
@@ -280,6 +282,26 @@ def pablo2kernel(
     return kernel_path
 
 
+def _compile_pablo_worker(
+    pablo_id: int,
+    pablo_path: str,
+    pablo_regex: list[str] | None,
+    global_config: cfg.Config,
+) -> tuple[list[BsInst], VarNameMap]:
+    """Compile a single Pablo file to IR instructions and run optimization passes."""
+    cfg.GLOBAL_CONFIG.update(global_config)
+    try:
+        MyLogger.debug(f"[Compilation] Parse Pablo {pablo_id}: {pablo_path}")
+        parser = BitstreamParser()
+        insts = parser.parse_file(pablo_path)
+        insts = run_passes(insts, parser.var_name_map)
+    except Exception as e:
+        MyLogger.error(f"Failed to parse Pablo: {pablo_id}: {pablo_path}")
+        MyLogger.error(f"Regex: {pablo_regex}")
+        raise e
+    return insts, parser.var_name_map
+
+
 def pablo_list2kernel(
     pablo_regexes: list[list[str] | None],
     pablo_paths: list[str | None],
@@ -288,33 +310,44 @@ def pablo_list2kernel(
     basic_stream_tensor: torch.Tensor | None = None,
 ) -> str:
     # pablo to IR
-    insts_list: list[list[BsInst]] = []
-    var_name_map_list: list[VarNameMap] = []
-    parallel_pablo2kernel = False
+    insts_list: list[list[BsInst]] = [[] for _ in range(len(pablo_paths))]
+    var_name_map_list: list[VarNameMap] = [{} for _ in range(len(pablo_paths))]
+    parallel_pablo2kernel = True
     if not cfg.GLOBAL_CONFIG["use_cached_code"]:
-        # Parse Pablo to instruction
-        def compile_pablo(pablo_id: int, pablo_path: str) -> tuple[list[BsInst], VarNameMap]:
-            try:
-                MyLogger.debug(f"[Compilation] Parse Pablo {pablo_id}: {pablo_path}")
-                parser = BitstreamParser()
-                insts = parser.parse_file(pablo_path)
-                insts = run_passes(insts, parser.var_name_map)
-            except Exception as e:
-                MyLogger.error(f"Failed to parse Pablo: {pablo_id}: {pablo_path}")
-                MyLogger.error(f"Regex: {pablo_regexes[pablo_id]}")
-                raise e
-            return insts, parser.var_name_map
-
         if parallel_pablo2kernel:
-            raise NotImplementedError("Parallel pablo2kernel is not supported.")
+            with concurrent.futures.ProcessPoolExecutor() as executor:
+                futures = {
+                    executor.submit(
+                        _compile_pablo_worker,
+                        pablo_id,
+                        pablo_path,
+                        pablo_regexes[pablo_id],
+                        cfg.GLOBAL_CONFIG,
+                    ): pablo_id
+                    for pablo_id, pablo_path in enumerate(pablo_paths)
+                    if pablo_path is not None
+                }
+                for future in tqdm(
+                    concurrent.futures.as_completed(futures),
+                    total=len(futures),
+                    desc="Compiling",
+                ):
+                    pablo_id = futures[future]
+                    insts_res, var_map_res = future.result()
+                    insts_list[pablo_id] = insts_res
+                    var_name_map_list[pablo_id] = var_map_res
         else:
+            insts_list = []
+            var_name_map_list = []
             for pablo_id, pablo_path in tqdm(
                 enumerate(pablo_paths),
                 total=len(pablo_paths),
                 desc="Compiling",
             ):
                 assert pablo_path is not None
-                result = compile_pablo(pablo_id, pablo_path)
+                result = _compile_pablo_worker(
+                    pablo_id, pablo_path, pablo_regexes[pablo_id], cfg.GLOBAL_CONFIG
+                )
                 insts_list.append(result[0])
                 var_name_map_list.append(result[1])
 
@@ -460,11 +493,12 @@ def compile_regex_group(regex_group_id: int, regex_group: list[str]) -> str | No
         f.write("\n".join(regex_group))
 
     # Call pcrefile2pablo for this regex group
+    if os.path.exists(pablo_path):
+        os.remove(pablo_path)
     output = pcrefile2pablo(regex_group_file, pablo_path)
-    print(output)
-    if output.returncode != 0 and output.returncode != 1:
+    if (output.returncode != 0 and output.returncode != 1) or not os.path.exists(pablo_path):
         MyLogger.warning(
-            f"Failed to compile regex group {regex_group_id}. stdout\n: {output.stdout}\n  stderr\n: {output.stderr}"
+            f"Failed to compile regex group {regex_group_id} (rc={output.returncode}). stdout\n: {output.stdout}\n  stderr\n: {output.stderr}"
         )
         return None
     return pablo_path
@@ -634,7 +668,7 @@ def run_regex_kernel(
         if regex == "xml_parser":
             pass
         else:
-            pass_check = validation(regex, input_path, bs_result, as_one_group=True)
+            pass_check = validation(regex, input_path, bs_result, as_one_group=False)
             global_timer.append_data("run_regex", "check", pass_check)
     if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
         assert dyn_stats is not None

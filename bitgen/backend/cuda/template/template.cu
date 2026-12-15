@@ -197,10 +197,12 @@ static __device__ __forceinline__ uint32_t bs_add(uint32_t op1, uint32_t op2) {
 
 static __device__ __forceinline__ uint32_t bs_match_star(uint32_t op1,
                                                           uint32_t op2) {
-   uint32_t t0 = op1 & op2;
-   uint32_t t1 = t0 + op2;
-   uint32_t t2 = t1 ^ op2;
-   return t2 | op1;
+   uint32_t r1 = __brev(op1);
+   uint32_t r2 = __brev(op2);
+   uint32_t t0 = r1 & r2;
+   uint32_t t1 = t0 + r2;
+   uint32_t t2 = t1 ^ r2;
+   return __brev(t2 | r1);
  }
 
 static __device__ __forceinline__ uint32_t
