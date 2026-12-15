@@ -95,12 +95,15 @@ def validation(
                 repeat=cfg.GLOBAL_CONFIG["repeat_input"],
                 input_size=cfg.GLOBAL_CONFIG["input_size"],
             )
+        print(icgrep_output)
         icgrep_count = get_icgrep_count(icgrep_output.stdout)
         _ = get_throughput(icgrep_output.stdout)
         return icgrep_count
 
     multi_input = cfg.GLOBAL_CONFIG["multi_input"]
     validation_count = 0
+    validation_array: list[int] = []
+
     if isinstance(regex, list):
         # Regex group list
         if as_one_group:
@@ -109,30 +112,42 @@ def validation(
             with open(regex_file_path, "w") as f:
                 f.write("\n".join(flattened_regex))
             for _ in range(multi_input):
-                validation_count += validation_with_icgrep(
+                matches = validation_with_icgrep(
                     regex_file_path, input_path, regex_from_file=True
                 )
+                validation_count += matches
+                validation_array.append(matches)
         else:
             for _ in range(multi_input):
                 for regex_group in regex:
                     regex_file_path = "/tmp/regex_group.txt"
                     with open(regex_file_path, "w") as f:
                         f.write("\n".join(regex_group))
-                    validation_count += validation_with_icgrep(
+                    matches = validation_with_icgrep(
                         regex_file_path, input_path, regex_from_file=True
                     )
+                    validation_count += matches
+                    validation_array.append(matches)
     else:
         # Regex string
         for _ in range(multi_input):
-            validation_count += validation_with_icgrep(
+            matches = validation_with_icgrep(
                 regex, input_path, regex_from_file=False
             )
+            validation_count += matches
+            validation_array.append(matches)
 
     global_timer.append_data("run_regex", "ref_count", validation_count)
     if validation_count != result.get_count():
         print(
             f"{Fore.RED}Validation Failed: bs_count: {result.get_count()}, icgrep_count: {validation_count}{Style.RESET_ALL}"
         )
+        print(validation_array)
+        for nz_id, nz in enumerate(result.get_count_array()):
+            if nz != validation_array[nz_id]:
+                print(f"Count array {nz_id}: {nz} Expected: {validation_array[nz_id]}")
+                print(f"    {regex[nz_id]}") # pyright: ignore[reportPossiblyUnboundVariable]
+
         return False
     else:
         print(f"Validation Passed: count {result.get_count()}")
@@ -446,9 +461,10 @@ def compile_regex_group(regex_group_id: int, regex_group: list[str]) -> str | No
 
     # Call pcrefile2pablo for this regex group
     output = pcrefile2pablo(regex_group_file, pablo_path)
-    if output.returncode != 0:
+    print(output)
+    if output.returncode != 0 and output.returncode != 1:
         MyLogger.warning(
-            f"Failed to compile regex group {regex_group_id}. stderr\n: {output.stderr}"
+            f"Failed to compile regex group {regex_group_id}. stdout\n: {output.stdout}\n  stderr\n: {output.stderr}"
         )
         return None
     return pablo_path
@@ -613,8 +629,7 @@ def run_regex_kernel(
 
         print("{:<32}{}".format("Result_bs: ", bs_result))
         print(f"Count bs: {result_count}")
-        for nz_id, nz in enumerate(bs_result.get_count_array()):
-            print(f"Count array {nz_id}: {nz}")
+        
         global_timer.append_data("run_regex", "count", result_count)
         if regex == "xml_parser":
             pass

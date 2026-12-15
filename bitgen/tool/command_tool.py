@@ -32,32 +32,27 @@ def exe_command(
             MyLogger.debug(f"Execute: {cmd}")
 
 
-    if (isinstance(cmd, list) and 'nvcc' in cmd) or (isinstance(cmd, str) and cmd.find('nvcc')):
-        results_file = os.path.join(
-            os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"], "cmd_results.txt"
+    os.makedirs(
+        os.path.join(os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"]),
+        exist_ok=True,
+    )
+
+    cmd_err = os.path.join(
+            os.getcwd(), cfg.GLOBAL_CONFIG["__cached_module_path"], "cmd_err.txt"
         )
 
 
-        with open(results_file, "a", encoding="utf-8") as f:
-            f.write(f"#########################\n{cmd}\n\n")
-            result = subprocess.run(
-                cmd,
-                capture_output=False,
-                text=True,
-                check=check,
-                shell=shell,
-                env=os.environ,
-                stderr=f
-            )
-
-    else:
+    with open(cmd_err, "a", encoding="utf-8") as f_err:
+        f_err.write(f"#########################\n{cmd}\n\n")
         result = subprocess.run(
             cmd,
-            capture_output=True,
+            capture_output=False,
             text=True,
-            check=check,
-            shell=shell,
+            check=False,
+            shell=False,
             env=os.environ,
+            stderr=f_err
         )
+
     
     return result
