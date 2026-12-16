@@ -84,7 +84,6 @@ def validation(
     def validation_with_icgrep(
         regex_arg: str, input_path_arg: str, regex_from_file: bool = False
     ) -> int:
-        print("Run icgrep")
         runner = run_icgrep_from_file if regex_from_file else run_icgrep
         icgrep_output = runner(
             regex_arg,
