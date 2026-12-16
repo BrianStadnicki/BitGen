@@ -534,3 +534,18 @@ Validation Failed: bs_count: 29300, icgrep_count: 116897
 ```
 
 4x throughput improvement but very wrong match count
+
+```
+python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_1MB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r=true --matchstar=true
+
+----- Timing Data -----
+  group   exe   app       name  exec_num    duration  avg_duration  input_size    throughput     count  ref_count check
+0  None  None  None  transpose         8    0.123248      0.015406    0.953674  63388.454622       NaN        NaN   NaN
+1  None  None  None  run_regex         8  115.719224     14.464903    0.953674     67.512551  452788.0   452788.0  True
+Total count: 452788.0
+Total count ref: 452788.0
+True count: 1
+False count: 0
+```
+
+Fixed
