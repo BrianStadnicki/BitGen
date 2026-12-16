@@ -31,21 +31,31 @@ def exe_command(
         if verbose:
             MyLogger.debug(f"Execute: {cmd}")
 
-
-    result = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        check=check,
-        shell=shell,
-        env=os.environ,
-    )
-
     cached_module_path = cfg.GLOBAL_CONFIG.get("__cached_module_path")
     if cached_module_path:
         log_dir = os.path.join(os.getcwd(), cached_module_path)
         os.makedirs(log_dir, exist_ok=True)
         cmd_err = os.path.join(log_dir, "cmd_err.txt")
+        result = subprocess.run(
+            cmd,
+            capture_output=False,
+            text=True,
+            check=check,
+            shell=shell,
+            env=os.environ,
+            stderr=open(cmd_err, "a"),
+        )
+    else:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=check,
+            shell=shell,
+            env=os.environ,
+        )
+
+    
         with open(cmd_err, "a", encoding="utf-8") as f_err:
             f_err.write(f"#########################\n{cmd}\n{result.stderr or ''}\n")
 
