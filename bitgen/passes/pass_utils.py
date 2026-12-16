@@ -99,6 +99,60 @@ def build_graph(insts: list[BsInst], var_name_map: VarNameMap) -> nx.DiGraph[int
                     )
     return G
 
+"""
+variable index in list : dependencies
+dependencies 0: CC expression (only BsStreamLoad, constants, bitwise ops)
+dependencies 1: All other (includes operations like Advance and MatchStar)
+"""
+def build_dependencies_classifier(insts: list[BsInst], var_name_map: VarNameMap) -> dict[int, int]:
+    dependencies: dict[int, int] = {}
+
+    for i in range(len(var_name_map)):
+        dependencies[i] = 0
+
+    for i in range(len(insts)):
+        inst: BsInst = insts[i]
+        ret = inst.ret
+
+        if ret == -1 or isinstance(ret, tuple):
+            continue
+
+        var_dep = 0
+
+        for op in inst.operands:
+            if isinstance(op, int):
+                if dependencies[op] == 1:
+                    var_dep = 1
+
+        if var_dep == 0:
+            match inst.type:
+                case BsInstType.AND:
+                    pass
+                case BsInstType.OR:
+                    pass
+                case BsInstType.NOT:
+                    pass
+                case BsInstType.XOR:
+                    pass
+                case BsInstType.SEL:
+                    pass
+                case BsInstType.TERNARY:
+                    pass
+                case BsInstType.ASSIGN:
+                    pass
+                case BsInstType.INFILE:
+                    pass
+                case BsInstType.REPEAT:
+                    pass
+                case BsInstType.STREAMLOAD:
+                    pass
+                case _:
+                    var_dep = 1
+
+        dependencies[ret] = var_dep
+
+    return dependencies
+
 
 def break_insts(insts: list[BsInst]) -> list[list[BsInst]]:
     insts_break_group: list[list[BsInst]] = []

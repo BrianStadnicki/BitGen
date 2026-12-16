@@ -20,7 +20,7 @@ from ..inst import (
     VarKey,
     VarNameMap,
 )
-from ..passes.pass_utils import update_insts
+from ..passes.pass_utils import build_dependencies_classifier, update_insts
 from .. import config as cfg
 
 BinaryIntInst = (
@@ -85,6 +85,10 @@ class cc_advance_pass:
         insert_insts[new_sync_inst_str] = first_adv_pos
         for adv_var_id, adv_var in enumerate(adv_var_stored):
             align_operand_name = var_name_map[adv_var]
+            if align_operand_name == "1":
+                align_operand_name = "0xFFFFFFFF"
+            elif align_operand_name == "0":
+                align_operand_name = "0U"
             new_inst_str = BsStr(
                 (
                     f"advance_memory[{adv_var_id + 1} * {block_size} + threadIdx.x] = {align_operand_name};",
@@ -106,8 +110,16 @@ class cc_advance_pass:
         cc_advance_max_num = cfg.GLOBAL_CONFIG["pass_cc_advanced_max"]
         block_size = cfg.GLOBAL_CONFIG["block_size"][0]
 
+        dependencies = build_dependencies_classifier(insts, var_name_map)
+        define_pos: dict[int, int] = {}
+        for i in var_name_map.keys():
+            if isinstance(i, int):
+                define_pos[i] = -1
+
         for inst_id, inst in enumerate(insts):
             ret_id = inst.ret
+            if isinstance(ret_id, int):
+                define_pos[ret_id] = inst_id
             cc_advance_max_num = cfg.GLOBAL_CONFIG["pass_cc_advanced_max"]
             block_size = cfg.GLOBAL_CONFIG["block_size"][0]
 
@@ -145,7 +157,7 @@ class cc_advance_pass:
                                 align_operand = inst_in_while.operand1
                                 align_to_operand = inst_in_while.operand2
 
-                            if align_operand != -1 and var_name_map[align_operand].startswith("CC__"):
+                            if align_operand != -1 and dependencies[align_operand] == 0:
                                 adv_count = self.get_advance_count(align_to_operand)
                                 assert isinstance(ret_id, int)
                                 self.advance_count[ret_id] = adv_count
@@ -259,9 +271,24 @@ class cc_advance_pass:
                     # align_operand wait to be stored in memory in group of `cc_advance_max_num`
                     # Only cc_stream can be preloaded in group.
                     pre_load = False
-                    if var_name_map[align_operand].startswith("CC__"):
+                    if dependencies[align_operand] == 0:
                         pre_load = True
-
+                        if first_adv_pos == -1 or define_pos.get(align_operand, -1) >= first_adv_pos:
+                            if accum_adv_num > 0:
+                                self.insert_cc_shared_memory_store(
+                                    adv_var_stored,
+                                    inst_id,
+                                    insert_insts,
+                                    var_name_map,
+                                    first_adv_pos,
+                                )
+                                if len(adv_inst_stored) > 0:
+                                    for adv_inst, adv_inst_id in adv_inst_stored:
+                                        insert_insts[adv_inst] = adv_inst_id
+                                    adv_inst_stored = []
+                                accum_adv_num = 0
+                                adv_var_stored = []
+                            first_adv_pos = inst_id
                     # Replace right shift inst to left shift inst.
                     offset = abs(advance_count_operand1 - advance_count_operand2)
                     new_ret_name = (
@@ -322,7 +349,7 @@ class cc_advance_pass:
 
                     # Store the variable to be aligned in memory
                     if (
-                        var_name_map[align_operand].startswith("CC__")
+                        dependencies[align_operand] == 0
                         and accum_adv_num >= cc_advance_max_num
                     ):
                         self.insert_cc_shared_memory_store(
@@ -383,6 +410,10 @@ class cc_advance_pass:
                 raise Exception("first_adv_pos should not be -1.")
             for adv_var_id, adv_var in enumerate(adv_var_stored):
                 align_operand_name = var_name_map[adv_var]
+                if align_operand_name == "1":
+                    align_operand_name = "0xFFFFFFFF"
+                elif align_operand_name == "0":
+                    align_operand_name = "0U"
                 new_inst_str = BsStr(
                     (
                         f"advance_memory[{adv_var_id + 1} * {block_size} + threadIdx.x] = {align_operand_name};",

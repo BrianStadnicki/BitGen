@@ -32,7 +32,7 @@ def exe_command(
             MyLogger.debug(f"Execute: {cmd}")
 
     cached_module_path = cfg.GLOBAL_CONFIG.get("__cached_module_path")
-    if cached_module_path:
+    if cached_module_path and cmd[0] == "nvcc":
         log_dir = os.path.join(os.getcwd(), cached_module_path)
         os.makedirs(log_dir, exist_ok=True)
         cmd_err = os.path.join(log_dir, "cmd_err.txt")
@@ -55,8 +55,5 @@ def exe_command(
             env=os.environ,
         )
 
-    
-        with open(cmd_err, "a", encoding="utf-8") as f_err:
-            f_err.write(f"#########################\n{cmd}\n{result.stderr or ''}\n")
 
     return result

@@ -169,15 +169,12 @@ class short_circuit_pass:
                     use_var_map[operand] = [inst_id]
         new_and_chains = []
         for and_chain in and_chains:
-            and_chain_start = and_chain[0]
             and_chain_end = and_chain[-1]
             remove_flag = False
-            for and_chain_inst_id in range(and_chain_start, and_chain_end + 1):
+            for and_chain_inst_id in range(and_chain[short_circuit_start_pos] + 1, and_chain_end):
                 if insts[and_chain_inst_id].type in [BsInstType.STR]:
                     continue
                 ret_id = insts[and_chain_inst_id].ret
-                if not var_name_map[ret_id].startswith("at"):
-                    continue
                 if ret_id in use_var_map:
                     for use_pos in use_var_map[ret_id]:
                         if use_pos > and_chain_end:
