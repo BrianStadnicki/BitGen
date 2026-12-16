@@ -197,12 +197,52 @@ static __device__ __forceinline__ uint32_t bs_add(uint32_t op1, uint32_t op2) {
 
 static __device__ __forceinline__ uint32_t bs_match_star(uint32_t op1,
                                                           uint32_t op2) {
-   uint32_t r1 = __brev(op1);
-   uint32_t r2 = __brev(op2);
-   uint32_t t0 = r1 & r2;
-   uint32_t t1 = t0 + r2;
-   uint32_t t2 = t1 ^ r2;
-   return __brev(t2 | r1);
+  uint32_t r1 = __brev(op1);
+  uint32_t r2 = __brev(op2);
+  uint32_t t0 = r1 & r2;
+  uint32_t t1 = t0 + r2;
+  bool c_out = (t1 < t0);
+
+  if (__syncthreads_or(c_out)) {
+    uint32_t g_mask = __ballot_sync(0xFFFFFFFF, c_out);
+    uint32_t p_mask = __ballot_sync(0xFFFFFFFF, r2 == 0xFFFFFFFF);
+    uint32_t warp_id = threadIdx.x >> 5;
+    uint32_t lane_id = threadIdx.x & 31;
+
+    __shared__ uint32_t s_warp_g;
+    __shared__ uint32_t s_warp_p;
+    if (threadIdx.x == 0) {
+      s_warp_g = 0;
+      s_warp_p = 0;
+    }
+    __syncthreads();
+
+    if (lane_id == 0) {
+      uint32_t warp_g =
+          (uint32_t)((((unsigned long long)g_mask << 1) +
+                      (unsigned long long)p_mask) >>
+                     32);
+      if (warp_g) {
+        atomicOr(&s_warp_g, 1U << warp_id);
+      }
+      if (p_mask == 0xFFFFFFFF) {
+        atomicOr(&s_warp_p, 1U << warp_id);
+      }
+    }
+    __syncthreads();
+
+    uint32_t blk_seed = s_warp_g << 1;
+    uint32_t blk_c = ((blk_seed + s_warp_p) ^ s_warp_p) | blk_seed;
+    uint32_t warp_c_in = (blk_c >> warp_id) & 1U;
+
+    uint32_t seed = (g_mask << 1) | warp_c_in;
+    uint32_t warp_c = ((seed + p_mask) ^ p_mask) | seed;
+    bool c_in = (warp_c >> lane_id) & 1U;
+    t1 += c_in;
+  }
+
+  uint32_t t2 = t1 ^ r2;
+  return __brev(t2 | r1);
  }
 
 static __device__ __forceinline__ uint32_t
