@@ -85,15 +85,18 @@ def validation(
         regex_arg: str, input_path_arg: str, regex_from_file: bool = False
     ) -> int:
         print("Run icgrep")
-        if regex_from_file:
-            icgrep_output = run_icgrep_from_file(
-                regex_arg,
-                input_path_arg,
-                repeat=cfg.GLOBAL_CONFIG["repeat_input"],
-                input_size=cfg.GLOBAL_CONFIG["input_size"],
+        runner = run_icgrep_from_file if regex_from_file else run_icgrep
+        icgrep_output = runner(
+            regex_arg,
+            input_path_arg,
+            repeat=cfg.GLOBAL_CONFIG["repeat_input"],
+            input_size=cfg.GLOBAL_CONFIG["input_size"],
+        )
+        if icgrep_output.returncode < 0:
+            MyLogger.warning(
+                f"icgrep crashed with signal {-icgrep_output.returncode}, retrying once..."
             )
-        else:
-            icgrep_output = run_icgrep(
+            icgrep_output = runner(
                 regex_arg,
                 input_path_arg,
                 repeat=cfg.GLOBAL_CONFIG["repeat_input"],
