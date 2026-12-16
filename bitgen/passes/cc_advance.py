@@ -347,6 +347,11 @@ class cc_advance_pass:
                         else:
                             new_inst_adv.operation = "BSAdvanceLeftFunctionSync"
 
+                    if pre_load:
+                        adv_inst_stored.append((new_inst_adv, inst_id))
+                    else:
+                        insert_insts[new_inst_adv] = inst_id
+
                     # Store the variable to be aligned in memory
                     if (
                         dependencies[align_operand] == 0
@@ -364,11 +369,9 @@ class cc_advance_pass:
                             for adv_inst, adv_inst_id in adv_inst_stored:
                                 insert_insts[adv_inst] = adv_inst_id
                             adv_inst_stored = []
-                        first_adv_pos = inst_id
+                        first_adv_pos = -1
                         accum_adv_num = 0
                         adv_var_stored = []
-
-                    insert_insts[new_inst_adv] = inst_id
                     # Update the operand of the original inst.
                     target_inst = new_insts[inst_id]
                     assert isinstance(target_inst, BinaryIntInst)
@@ -422,6 +425,10 @@ class cc_advance_pass:
                 insert_insts[new_inst_str] = first_adv_pos
             new_sync_inst_str = BsStr(("__syncthreads();",))
             insert_insts[new_sync_inst_str] = first_adv_pos
+            if len(adv_inst_stored) > 0:
+                for adv_inst, adv_inst_id in adv_inst_stored:
+                    insert_insts[adv_inst] = adv_inst_id
+                adv_inst_stored = []
             # Reset the counter
             if len(adv_inst_stored) > 0:
                 for adv_inst, adv_inst_id in adv_inst_stored:
