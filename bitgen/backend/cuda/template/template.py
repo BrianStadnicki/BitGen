@@ -9,6 +9,7 @@ import glob
 from bitgen.backend.cuda.cuda_kernel import CUDA_Kernel, CUDA_Args
 
 tmp_streams_num: int = 1
+use_utf8_index: bool = False
 grid_size: tuple[int, int, int] = (1, 1, 1)
 block_size: tuple[int, int, int] = (1, 1, 1)
 
@@ -159,6 +160,11 @@ def init_kernel(
     )
     kernel.init()
     kernel.set_size(grid_size, block_size)
+    if use_utf8_index and basic_stream_tensor is not None:
+        kernel.set_utf8_size(
+            ((basic_stream_tensor.size(-1) + 255) // 256, basic_stream_tensor.size(1), 1),
+            (256, 1, 1),
+        )
     kernel.kernel_info()
     assert basic_stream_tensor is not None
     (

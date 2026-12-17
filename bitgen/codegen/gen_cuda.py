@@ -92,6 +92,9 @@ class CudaGenerator(Generator):
             self.kernel_wrapper_file_handler.write(
                 f"tmp_streams_num = {self.tmp_streams_num}\n"
             )
+            self.kernel_wrapper_file_handler.write(
+                f"use_utf8_index = {bool(getattr(self, 'uses_utf8_index', False))}\n"
+            )
         if cfg.GLOBAL_CONFIG["pass_inst_stats"]:
             global_timer.inst_result["tmem"] = (
                 global_timer.inst_result.get("tmem", 0) + self.tmp_streams_num
@@ -411,6 +414,11 @@ class CudaGenerator(Generator):
                 if self.kernel_file_handler:
                     self.kernel_file_handler.write(template + "\n\n")
         # Generate regex as device function.
+        self.uses_utf8_index: bool = any(
+            "mIndexing_0" in vmap.values() for vmap in self.var_name_map_list
+        )
+        if self.uses_utf8_index and self.tmp_streams_num == 0:
+            self.tmp_streams_num = 1
         self.lower_regex_function()
 
         # In cuda backend, one block process 1 regex and 1 input stream
@@ -480,6 +488,71 @@ class CudaGenerator(Generator):
 
         string_kernel_end = "}\n"
         self.add_lines(self.kernel_file_handler, string_kernel_end)
+
+        if self.uses_utf8_index:
+            utf8_kernel_lines = [
+                'extern "C" __global__ void ComputeUTF8Index(uint32_t* input_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* tmp_streams) {',
+                "    uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;",
+                "    if (idx >= n_unit_basic) return;",
+                "    input_stream = input_stream + 8 * n_unit_basic * blockIdx.y;",
+                f"    tmp_streams = tmp_streams + blockIdx.y * {self.tmp_streams_num} * n_unit_basic;",
+                "    uint32_t s[8], sp[8];",
+                "    for (int i = 0; i < 8; ++i) {",
+                "        uint32_t plane = 7 - i;",
+                "        s[i] = input_stream[idx + plane * n_unit_basic];",
+                "        sp[i] = (idx > 0) ? input_stream[(idx - 1) + plane * n_unit_basic] : 0U;",
+                "    }",
+                "    auto adv1 = [](uint32_t c, uint32_t p) -> uint32_t { return (c >> 1) | (p << 31); };",
+                "    auto adv2 = [](uint32_t c, uint32_t p) -> uint32_t { return (c >> 2) | (p << 30); };",
+                "    auto adv3 = [](uint32_t c, uint32_t p) -> uint32_t { return (c >> 3) | (p << 29); };",
+                "    uint32_t mBarrier = (~(s[7] | s[6] | s[5] | s[4] | s[2] | s[0])) & (s[3] & s[1]);",
+                "    uint32_t byte_c0_ff = s[6] & s[7];",
+                "    uint32_t byte_c0_ff_p = sp[6] & sp[7];",
+                "    uint32_t or_01 = s[0] | s[1];",
+                "    uint32_t or_23 = s[2] | s[3];",
+                "    uint32_t not_5 = ~s[5], not_4 = ~s[4], not_6 = ~s[6];",
+                "    uint32_t byte_c2_df = (byte_c0_ff & not_5) & (s[4] | s[1] | or_23);",
+                "    uint32_t byte_c2_df_p = (byte_c0_ff_p & ~sp[5]) & (sp[4] | sp[1] | (sp[2] | sp[3]));",
+                "    uint32_t anyscope_1 = adv1(byte_c2_df, byte_c2_df_p);",
+                "    uint32_t byte_e0_ef = byte_c0_ff & (s[5] & not_4);",
+                "    uint32_t byte_e0_ef_p = byte_c0_ff_p & (sp[5] & ~sp[4]);",
+                "    uint32_t adv_e_1 = adv1(byte_e0_ef, byte_e0_ef_p);",
+                "    uint32_t adv_e_2 = adv2(byte_e0_ef, byte_e0_ef_p);",
+                "    uint32_t non_final_1 = byte_c0_ff | adv_e_1;",
+                "    uint32_t anyscope_2 = anyscope_1 | adv_e_1 | adv_e_2;",
+                "    uint32_t byte_e0 = byte_e0_ef & ~(or_01 | or_23);",
+                "    uint32_t byte_e0_p = byte_e0_ef_p & ~((sp[0] | sp[1]) | (sp[2] | sp[3]));",
+                "    uint32_t e0_invalid = adv1(byte_e0, byte_e0_p) & (not_5 & (s[7] & not_6));",
+                "    uint32_t byte_ed = byte_e0_ef & ((s[0] & ~s[1]) & (s[2] & s[3]));",
+                "    uint32_t byte_ed_p = byte_e0_ef_p & ((sp[0] & ~sp[1]) & (sp[2] & sp[3]));",
+                "    uint32_t ed_invalid = adv1(byte_ed, byte_ed_p) & (s[5] & (s[7] & not_6));",
+                "    uint32_t ef_invalid_1 = e0_invalid | ed_invalid;",
+                "    uint32_t and_14 = byte_c0_ff & (s[4] & s[5]);",
+                "    uint32_t and_14_p = byte_c0_ff_p & (sp[4] & sp[5]);",
+                "    uint32_t byte_f0_f4 = (~s[3] & and_14) & ~(s[2] & or_01);",
+                "    uint32_t byte_f0_f4_p = (~sp[3] & and_14_p) & ~(sp[2] & (sp[0] | sp[1]));",
+                "    uint32_t u8scope42 = adv1(byte_f0_f4, byte_f0_f4_p);",
+                "    uint32_t u8scope43 = adv2(byte_f0_f4, byte_f0_f4_p);",
+                "    uint32_t u8scope44 = adv3(byte_f0_f4, byte_f0_f4_p);",
+                "    uint32_t or_9 = u8scope42 | u8scope43;",
+                "    uint32_t non_final_2 = non_final_1 | or_9;",
+                "    uint32_t anyscope_3 = anyscope_2 | u8scope44 | or_9;",
+                "    uint32_t or_13 = s[4] | s[5];",
+                "    uint32_t byte_80_8f = (~or_13) & (s[7] & not_6);",
+                "    uint32_t byte_f0 = and_14 & ~(or_01 | or_23);",
+                "    uint32_t byte_f0_p = and_14_p & ~((sp[0] | sp[1]) | (sp[2] | sp[3]));",
+                "    uint32_t byte_90_bf = or_13 & (s[7] & not_6);",
+                "    uint32_t byte_f4 = and_14 & ((s[2] & ~s[3]) & ~or_01);",
+                "    uint32_t byte_f4_p = and_14_p & ((sp[2] & ~sp[3]) & ~(sp[0] | sp[1]));",
+                "    uint32_t ef_invalid = ef_invalid_1 | (byte_80_8f & adv1(byte_f0, byte_f0_p)) | (byte_90_bf & adv1(byte_f4, byte_f4_p));",
+                "    uint32_t or_18 = byte_f0_f4 | byte_c2_df | byte_e0_ef;",
+                "    uint32_t u8suffix = s[7] & not_6;",
+                "    uint32_t u8valid = ~((byte_c0_ff ^ or_18) | ef_invalid | (anyscope_3 ^ u8suffix));",
+                "    uint32_t non_final = non_final_2 & u8valid;",
+                "    tmp_streams[idx] = (~non_final) | mBarrier;",
+                "}\n",
+            ]
+            self.add_lines(self.kernel_file_handler, utf8_kernel_lines)
 
     def lower(self, input_path: str | None = None) -> str:
         # Initialize kernel file

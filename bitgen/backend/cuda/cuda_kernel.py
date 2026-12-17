@@ -68,6 +68,9 @@ class CUDA_Kernel:
         self.stream: Any = None
         self.kernel_name: str = kernel_name
         self.kernel: Any = None
+        self.utf8_kernel: Any = None
+        self.utf8_grid_size: tuple[int, int, int] | None = None
+        self.utf8_block_size: tuple[int, int, int] | None = None
         self.grid_size: tuple[int, int, int] | None = None
         self.block_size: tuple[int, int, int] | None = None
         self.parallel_compile: bool | int = parallel_compile
@@ -292,6 +295,8 @@ class CUDA_Kernel:
         self.kernel = checkCudaErrors(
             driver.cuModuleGetFunction(self.module, kernel_name.encode("utf-8"))
         )
+        err, utf8_fn = driver.cuModuleGetFunction(self.module, b"ComputeUTF8Index")
+        self.utf8_kernel = utf8_fn if err == driver.CUresult.CUDA_SUCCESS else None
         MyLogger.info(f"[Compilation] cubin loading time: {time_end - time_start:.2f}s")
 
     def init(self) -> None:
@@ -307,6 +312,12 @@ class CUDA_Kernel:
         assert len(block_size) == 3
         self.grid_size = grid_size
         self.block_size = block_size
+
+    def set_utf8_size(
+        self, grid_size: tuple[int, int, int], block_size: tuple[int, int, int]
+    ) -> None:
+        self.utf8_grid_size = grid_size
+        self.utf8_block_size = block_size
 
     def kernel_info(self) -> None:
         if self.block_size:
@@ -409,6 +420,23 @@ class CUDA_Kernel:
     def run(self, cuda_args: NDArray[np.uint64]) -> None:
         assert self.grid_size is not None
         assert self.block_size is not None
+        if self.utf8_kernel is not None and self.utf8_grid_size is not None:
+            assert self.utf8_block_size is not None
+            checkCudaErrors(
+                driver.cuLaunchKernel(
+                    self.utf8_kernel,
+                    self.utf8_grid_size[0],
+                    self.utf8_grid_size[1],
+                    self.utf8_grid_size[2],
+                    self.utf8_block_size[0],
+                    self.utf8_block_size[1],
+                    self.utf8_block_size[2],
+                    0,
+                    self.stream,
+                    cuda_args,
+                    0,
+                )
+            )
         checkCudaErrors(
             driver.cuLaunchKernel(
                 self.kernel,

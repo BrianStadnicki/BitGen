@@ -362,10 +362,14 @@ class BitstreamParser:
                 raise ValueError(f"No ic* regex kernel found in {file_path}")
             transformer = TreeToBitstream(self)
             _, kernel_insts = transformer.transform(ic_kernel_tree)  # type: ignore[misc]
-            if transformer.uses_barrier or transformer.uses_indexing:
-                insts.extend(transformer.build_barrier_init())
             if transformer.uses_indexing:
-                insts.extend(transformer.build_mindexing_init())
+                mindexing_stream_var = self.add_var("tmp_streams")
+                mindexing_var = self.add_var("mIndexing_0")
+                load_inst = BsStreamLoad((mindexing_stream_var,), mindexing_var)
+                load_inst.stream_index = "idx"
+                insts.append(load_inst)
+            if transformer.uses_barrier:
+                insts.extend(transformer.build_barrier_init())
             if transformer.used_cc_streams:
                 insts.extend(transformer.build_cc_stream_inits())
             insts.extend(kernel_insts)
@@ -530,102 +534,6 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
             b78 = _and(_and(_and(nb0, b[1]), _and(b[2], b[3])), _and(_and(b[4], nb5), _and(nb6, nb7)))
             _emit_to(b78, "Byte_78_88_0")
 
-        return insts
-
-    def build_mindexing_init(self) -> list[BsInst]:
-        """Compute branchless UTF-8 character-start index (UTF8_index_8x1_LB) into mIndexing_0.
-
-        Matches icgrep's UTF8_index_8x1_LB without BsIf branches so it works in
-        the fused CUDA pipeline. source[i] (LSB-first) maps to basis{7 - i}.
-        """
-        s = [self._parser.add_var(f"basis{7 - i}") for i in range(8)]
-        insts: list[BsInst] = []
-
-        def _not(x: int) -> int:
-            r = self._new_tmp("u8")
-            insts.append(BsNot((x,), r))
-            return r
-
-        def _and(x: int, y: int) -> int:
-            r = self._new_tmp("u8")
-            insts.append(BsAnd((x, y), r))
-            return r
-
-        def _or(x: int, y: int) -> int:
-            r = self._new_tmp("u8")
-            insts.append(BsOr((x, y), r))
-            return r
-
-        def _xor(x: int, y: int) -> int:
-            r = self._new_tmp("u8")
-            insts.append(BsXor((x, y), r))
-            return r
-
-        def _adv(x: int, k: int) -> int:
-            r = self._new_tmp("u8")
-            insts.append(BsAdvance((x, k), r))
-            return r
-
-        byte_c0_ff = _and(s[6], s[7])
-        or_01 = _or(s[0], s[1])
-        or_23 = _or(s[2], s[3])
-        not_5 = _not(s[5])
-        not_4 = _not(s[4])
-        not_6 = _not(s[6])
-
-        # 0xC2..0xDF
-        and_1 = _and(byte_c0_ff, not_5)
-        or_2 = _or(s[4], _or(s[1], or_23))
-        byte_c2_df = _and(and_1, or_2)
-        anyscope_1 = _adv(byte_c2_df, 1)
-
-        # 0xE0..0xEF
-        byte_e0_ef = _and(byte_c0_ff, _and(s[5], not_4))
-        adv_e_1 = _adv(byte_e0_ef, 1)
-        adv_e_2 = _adv(byte_e0_ef, 2)
-        non_final_1 = _or(byte_c0_ff, adv_e_1)
-        anyscope_2 = _or(anyscope_1, _or(adv_e_1, adv_e_2))
-
-        byte_e0 = _and(byte_e0_ef, _not(_or(or_01, or_23)))
-        adv_eo = _adv(byte_e0, 1)
-        byte_80_9f = _and(not_5, _and(s[7], not_6))
-        e0_invalid = _and(adv_eo, byte_80_9f)
-
-        byte_ed = _and(byte_e0_ef, _and(_and(s[0], _not(s[1])), _and(s[2], s[3])))
-        adv_ed = _adv(byte_ed, 1)
-        byte_a0_bf = _and(s[5], _and(s[7], not_6))
-        ed_invalid = _and(adv_ed, byte_a0_bf)
-        ef_invalid_1 = _or(e0_invalid, ed_invalid)
-
-        # 0xF0..0xF4
-        and_14 = _and(byte_c0_ff, _and(s[4], s[5]))
-        byte_f0_f4 = _and(_and(_not(s[3]), and_14), _not(_and(s[2], or_01)))
-        u8scope42 = _adv(byte_f0_f4, 1)
-        u8scope43 = _adv(u8scope42, 1)
-        u8scope44 = _adv(u8scope43, 1)
-        or_9 = _or(u8scope42, u8scope43)
-        non_final_2 = _or(non_final_1, or_9)
-        anyscope_3 = _or(anyscope_2, _or(u8scope44, or_9))
-
-        or_13 = _or(s[4], s[5])
-        byte_80_8f = _and(_not(or_13), _and(s[7], not_6))
-        byte_f0 = _and(and_14, _not(_or(or_01, or_23)))
-        adv_f0 = _adv(byte_f0, 1)
-        byte_90_bf = _and(or_13, _and(s[7], not_6))
-        byte_f4 = _and(and_14, _and(_and(s[2], _not(s[3])), _not(or_01)))
-        adv_f4 = _adv(byte_f4, 1)
-        ef_invalid = _or(ef_invalid_1, _or(_and(byte_80_8f, adv_f0), _and(byte_90_bf, adv_f4)))
-
-        # Finalize u8index
-        or_18 = _or(byte_f0_f4, _or(byte_c2_df, byte_e0_ef))
-        u8suffix = _and(s[7], not_6)
-        xor_scope = _xor(anyscope_3, u8suffix)
-        xor_lead = _xor(byte_c0_ff, or_18)
-        u8valid = _not(_or(xor_lead, _or(ef_invalid, xor_scope)))
-        non_final = _and(non_final_2, u8valid)
-        barrier = self._parser.add_var("mBarrier_0")
-        mindexing = self._parser.add_var("mIndexing_0")
-        insts.append(BsOr((_not(non_final), barrier), mindexing))
         return insts
 
     def extract(self, var: str, i: int) -> int:
