@@ -606,23 +606,23 @@ def main() -> None:
     args_parser.add_argument(
         "--cuda_register_usage_level",
         default=False,
-        type=bool,
+        action='store_true',
         help="Enable more aggressive register usage optimisations"
     )
 
     args_parser.add_argument(
         "--funnelshift-r",
         default=False,
-        type=bool,
+        action='store_true',
         help="Use __funnelshift_r for get_value_with_bit_offset_right"
     )
 
     args_parser.add_argument(
-            "--matchstar",
-            default=False,
-            type=bool,
-            help="Use matchstar instead of a bit program"
-        )
+        "--matchstar",
+        default=False,
+        action='store_true',
+        help="Use matchstar instead of a bit program"
+    )
 
     
     # Debug config
