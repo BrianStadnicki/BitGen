@@ -195,15 +195,17 @@ static __device__ __forceinline__ uint32_t bs_add(uint32_t op1, uint32_t op2) {
 //   __syncthreads();
 // }
 
-static __device__ __forceinline__ uint32_t bs_match_star(uint32_t op1,
-                                                          uint32_t op2) {
+static __device__ __forceinline__ uint32_t bs_match_star(
+    uint32_t op1, uint32_t op2, uint32_t *carry_ptr, uint32_t step) {
   uint32_t r1 = __brev(op1);
   uint32_t r2 = __brev(op2);
   uint32_t t0 = r1 & r2;
   uint32_t t1 = t0 + r2;
   bool c_out = (t1 < t0);
+  uint32_t carry_in = *carry_ptr & 1U;
+  bool c_in = false;
 
-  if (__syncthreads_or(c_out)) {
+  if (__syncthreads_or(c_out || (carry_in != 0U))) {
     uint32_t g_mask = __ballot_sync(0xFFFFFFFF, c_out);
     uint32_t p_mask = __ballot_sync(0xFFFFFFFF, r2 == 0xFFFFFFFF);
     uint32_t warp_id = threadIdx.x >> 5;
@@ -231,19 +233,29 @@ static __device__ __forceinline__ uint32_t bs_match_star(uint32_t op1,
     }
     __syncthreads();
 
-    uint32_t blk_seed = s_warp_g << 1;
+    uint32_t blk_seed = (s_warp_g << 1) | carry_in;
     uint32_t blk_c = ((blk_seed + s_warp_p) ^ s_warp_p) | blk_seed;
     uint32_t warp_c_in = (blk_c >> warp_id) & 1U;
 
     uint32_t seed = (g_mask << 1) | warp_c_in;
     uint32_t warp_c = ((seed + p_mask) ^ p_mask) | seed;
-    bool c_in = (warp_c >> lane_id) & 1U;
+    c_in = (warp_c >> lane_id) & 1U;
     t1 += c_in;
+    bool c_out_final = c_out || (c_in && (t1 == 0U));
+    if (threadIdx.x == step - 1) {
+      *carry_ptr = c_out_final ? 1U : 0U;
+    }
   }
 
   uint32_t t2 = t1 ^ r2;
   return __brev(t2 | r1);
- }
+}
+
+static __device__ __forceinline__ uint32_t bs_match_star(uint32_t op1,
+                                                         uint32_t op2) {
+  uint32_t dummy_carry = 0U;
+  return bs_match_star(op1, op2, &dummy_carry, 0U);
+}
 
 static __device__ __forceinline__ uint32_t
 get_value_with_bit_offset_right(uint32_t *advance_memory, int offset) {
@@ -386,6 +398,19 @@ get_value_with_bit_offset_left(uint32_t *advance_memory, int offset) {
 }
 
 // Only used for pass cc_advance
+static __device__ __forceinline__ uint32_t BSAdvanceLeftStream(
+    const uint32_t *stream, uint32_t idx, uint32_t n_unit_basic, int offset) {
+  int unit_offset = offset >> 5;
+  int bit_offset = offset & 31;
+  uint32_t bs_value =
+      (idx + unit_offset < n_unit_basic) ? stream[idx + unit_offset] : 0U;
+  uint32_t bs_value_next =
+      (idx + unit_offset + 1 < n_unit_basic)
+          ? stream[idx + unit_offset + 1]
+          : ((idx + unit_offset + 1 == n_unit_basic) ? 0x80000000U : 0U);
+  return __funnelshift_l(bs_value_next, bs_value, bit_offset);
+}
+
 static __device__ __forceinline__ uint32_t BSAdvanceLeftFunction(
     uint32_t bs_input, uint32_t n_bits, uint32_t *advance_memory) {
   // Write to anoterh chunk of memory, exchange data with other threads in the

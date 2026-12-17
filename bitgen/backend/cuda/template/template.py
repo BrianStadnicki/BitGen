@@ -38,7 +38,7 @@ def init_args(
         n_split_input,
         n_multi_input,
         regex_func_num,
-        n_unit_basic,
+        n_unit_basic + 1,
     )
     tmp_streams_shape = (
         n_split_input,

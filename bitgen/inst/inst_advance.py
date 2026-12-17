@@ -50,7 +50,10 @@ class BsAdvance(BsInst):
             operand2 = f"{self.dymatic_offset} + {self.operand2}"
         else:
             operand2 = self.operand2
-        code = f"{indent}{self.ret_type}{ret} = {self.operation}({operand1}, {operand2}, advance_memory + {self.shared_adv_mem_offset});"
+        if self.operation == "BSAdvanceLeftStream":
+            code = f"{indent}{self.ret_type}{ret} = BSAdvanceLeftStream(tmp_streams, idx, n_unit_basic, {operand2});"
+        else:
+            code = f"{indent}{self.ret_type}{ret} = {self.operation}({operand1}, {operand2}, advance_memory + {self.shared_adv_mem_offset});"
         if self.comment != "":
             code += f" // {self.comment}"
         return code

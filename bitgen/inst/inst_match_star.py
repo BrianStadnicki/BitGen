@@ -10,6 +10,7 @@ class BsMatchStar(BsInst):
         self.operand1: int = operands[0]
         self.operand2: int = operands[1]
         self.ret = ret
+        self.carry_id: int | None = None
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         ret = self.get_var_name(var_map, self.ret)
@@ -46,7 +47,10 @@ class BsMatchStar(BsInst):
         operand1 = self.get_var_name_cuda(var_map, self.operand1)
         operand2 = self.get_var_name_cuda(var_map, self.operand2)
         operation = "bs_match_star"
-        code = f"{indent}{self.ret_type}{ret} = {operation}({operand1}, {operand2});"
+        if self.carry_id is not None:
+            code = f"{indent}{self.ret_type}{ret} = {operation}({operand1}, {operand2}, &ms_carry[{self.carry_id}], _ms_step);"
+        else:
+            code = f"{indent}{self.ret_type}{ret} = {operation}({operand1}, {operand2});"
         if self.comment != "":
             code += f" // {self.comment}"
         return code

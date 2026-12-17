@@ -31,7 +31,10 @@ class BsStreamStore(BsInst):
         elif self.use_or:
             code = f"{indent}{ret}[{self.stream_index}] |= {operand1};"
         else:
-            code = f"{indent}{self.ret_type}{ret}[{self.stream_index}] = {operand1};"
+            if self.stream_index == "idx":
+                code = f"{indent}if (idx == 0 || threadIdx.x > 0) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
+            else:
+                code = f"{indent}{self.ret_type}{ret}[{self.stream_index}] = {operand1};"
         if self.comment != "":
             code += f" // {self.comment}"
         return code

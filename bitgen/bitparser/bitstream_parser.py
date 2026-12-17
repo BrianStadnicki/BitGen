@@ -381,7 +381,10 @@ class BitstreamParser:
             var_result_stream = self.add_var("bs_result_stream")
             assert isinstance(insts[-1].ret, int)
             inst_stream_store = BsStreamStore((insts[-1].ret,), var_result_stream)
-            inst_stream_store.use_or = True
+            has_while = any(inst.type == BsInstType.WHILE for inst in insts)
+            inst_stream_store.use_or = (
+                cfg.GLOBAL_CONFIG["pass_graph_break"] != -1 or has_while
+            )
             # inst_stream_store.use_atomic_or = True
             inst_stream_store.stream_index = "idx"
             insts.append(inst_stream_store)

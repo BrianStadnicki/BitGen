@@ -116,6 +116,9 @@ class cc_advance_pass:
             if isinstance(i, int):
                 define_pos[i] = -1
 
+        not_operands = {
+            inst.operand1 for inst in insts if isinstance(inst, BsNot)
+        }
         for inst_id, inst in enumerate(insts):
             ret_id = inst.ret
             if isinstance(ret_id, int):
@@ -172,7 +175,12 @@ class cc_advance_pass:
                                     try_num += 1
                                     cc_adv_name = cc_adv_name + "_" + str(try_num)
                                 cc_adv_id = self.add_new_var(var_name_map, cc_adv_name)
-                                var_cc_adv.append((align_operand, cc_adv_id, adv_count))
+                                if var_name_map[align_operand] == "mIndexing_0":
+                                    adv_inst = BsAdvance((align_operand, adv_count), cc_adv_id)
+                                    adv_inst.operation = "BSAdvanceLeftStream"
+                                    insert_insts[adv_inst] = inst_id
+                                else:
+                                    var_cc_adv.append((align_operand, cc_adv_id, adv_count))
 
                                 if inst_in_while.operand1 == align_operand:
                                     inst_in_while.operand1 = cc_adv_id
@@ -250,16 +258,26 @@ class cc_advance_pass:
 
             if inst.n_operand == 2:
                 if isinstance(inst, BsAdvance):
-                    if first_adv_pos == -1:
-                        first_adv_pos = inst_id
-                    # This inst will be removed by remove_alias_pass.
-                    new_assign_inst = BsAssign((inst.operand1,), inst.ret)
-                    new_insts[inst_id] = new_assign_inst
-                    advance_count = self.get_advance_count(inst.operand1)
-                    self.advance_count[ret_id] = advance_count + int(inst.operand2)
-                    self.advance_count_dyn[ret_id] = (
-                        self.advance_count_dyn.get(inst.operand1) or -1
-                    )
+                    if inst.ret in not_operands:
+                        # Materialize BsAdvance instead of converting to lazy offset,
+                        # because ~Advance(x, k) has 1s in [0..k-1] while Advance(~x, k) has 0s.
+                        self.advance_count[ret_id] = self.get_advance_count(
+                            inst.operand1
+                        )
+                        self.advance_count_dyn[ret_id] = (
+                            self.advance_count_dyn.get(inst.operand1) or -1
+                        )
+                    else:
+                        if first_adv_pos == -1:
+                            first_adv_pos = inst_id
+                        # This inst will be removed by remove_alias_pass.
+                        new_assign_inst = BsAssign((inst.operand1,), inst.ret)
+                        new_insts[inst_id] = new_assign_inst
+                        advance_count = self.get_advance_count(inst.operand1)
+                        self.advance_count[ret_id] = advance_count + int(inst.operand2)
+                        self.advance_count_dyn[ret_id] = (
+                            self.advance_count_dyn.get(inst.operand1) or -1
+                        )
                 elif isinstance(inst, BinaryIntInst):
                     is_result_or = False
                     op1 = inst.operand1
@@ -295,7 +313,8 @@ class cc_advance_pass:
                     # align_operand wait to be stored in memory in group of `cc_advance_max_num`
                     # Only cc_stream can be preloaded in group.
                     pre_load = False
-                    if dependencies[align_operand] == 0:
+                    is_mindexing = var_name_map[align_operand] == "mIndexing_0"
+                    if dependencies[align_operand] == 0 and not is_mindexing:
                         pre_load = True
                         if first_adv_pos == -1 or define_pos.get(align_operand, -1) >= first_adv_pos:
                             if accum_adv_num > 0:
@@ -324,7 +343,9 @@ class cc_advance_pass:
                         new_ret_name = new_ret_name + "_" + str(try_num)
                     new_ret_id = self.add_new_var(var_name_map, new_ret_name)
                     new_inst_adv = BsAdvance((align_operand, offset), new_ret_id)
-                    if pre_load:
+                    if is_mindexing:
+                        new_inst_adv.operation = "BSAdvanceLeftStream"
+                    elif pre_load:
                         if (
                             cfg.GLOBAL_CONFIG["pass_cc_advanced_merge_cc"]
                             and align_operand in adv_var_stored
@@ -378,7 +399,8 @@ class cc_advance_pass:
 
                     # Store the variable to be aligned in memory
                     if (
-                        dependencies[align_operand] == 0
+                        not is_mindexing
+                        and dependencies[align_operand] == 0
                         and accum_adv_num >= cc_advance_max_num
                     ):
                         self.insert_cc_shared_memory_store(

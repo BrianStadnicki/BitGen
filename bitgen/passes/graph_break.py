@@ -213,7 +213,7 @@ class graph_break_pass:
             insts = insts[:inst_stream_store_start]
         else:
             inst_block = BsBlock((insts[inst_stream_store_start:],))
-            inst_if = BsIf((inst_block, None), condition="idx < n_unit_basic")
+            inst_if = BsIf((inst_block, None), condition="idx <= n_unit_basic")
             insts = insts[:inst_stream_store_start]
             insts.append(inst_if)
         return insts
@@ -448,7 +448,7 @@ class graph_break_pass:
             if last_inst.type != BsInstType.STREAMSTORE:
                 raise Exception("Last inst is not stream store")
             inst_block = BsBlock(([last_inst],))
-            inst_if = BsIf((inst_block, None), condition="idx < n_unit_basic")
+            inst_if = BsIf((inst_block, None), condition="idx <= n_unit_basic")
             new_insts[-1] = inst_if
             return new_insts, var_name_map
         else:

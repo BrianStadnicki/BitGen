@@ -183,13 +183,30 @@ class CudaGenerator(Generator):
 
         if graph_break_type == -1:
             # Fuse all.
+            ms_insts = [inst for inst in insts if inst.type == BsInstType.MATCHSTAR]
+            for carry_idx, ms_inst in enumerate(ms_insts):
+                ms_inst.carry_id = carry_idx
+            num_ms = len(ms_insts)
+            ms_carry_decl = (
+                [
+                    f"{indent}__shared__ uint32_t ms_carry[{num_ms}];",
+                    f"{indent}for (uint32_t _i = threadIdx.x; _i < {num_ms}; _i += blockDim.x) {{ ms_carry[_i] = 0U; }}",
+                ]
+                if num_ms > 0
+                else []
+            )
+            step_setup = [
+                f"{indent}uint32_t _ms_step = (blockDim.x > max(2u, ({max_advance_num} + 32) / 32 + 1) ? blockDim.x - max(2u, ({max_advance_num} + 32) / 32 + 1) : 1);",
+                *ms_carry_decl,
+            ]
             if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
                 input_loop_start = [
+                    *step_setup,
                     f"{indent}__shared__ uint32_t dynamic_adv_offset;",
                     f"{indent}__shared__ uint32_t zero_flag;",
                     f"{indent}uint32_t iter_number = 0;",
                     f"{indent}uint32_t loop_counter = 0;",
-                    f"{indent}for (uint32_t idx = threadIdx.x; idx < n_unit_basic + threadIdx.x; idx = idx + (blockDim.x > (dynamic_adv_offset + {max_advance_num} + 32) / 32 ? blockDim.x - (dynamic_adv_offset + {max_advance_num} + 32) / 32 : 1)) {{",
+                    f"{indent}for (uint32_t idx = threadIdx.x; idx < n_unit_basic + threadIdx.x; idx = idx + (blockDim.x > max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) ? blockDim.x - max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) : 1)) {{",
                     f"{indent2}__syncthreads();",
                     f"{indent2}if (threadIdx.x == 0) {{ dynamic_adv_offset = 0; }}",
                 ]
@@ -206,10 +223,11 @@ class CudaGenerator(Generator):
 
             else:
                 input_loop_start = [
+                    *step_setup,
                     f"{indent}__shared__ uint32_t dynamic_adv_offset;",
                     f"{indent}__shared__ uint32_t zero_flag;",
                     f"{indent}uint32_t loop_counter = 0;",
-                    f"{indent}for (uint32_t idx = threadIdx.x; idx < n_unit_basic + threadIdx.x; idx = idx + (blockDim.x > (dynamic_adv_offset + {max_advance_num} + 32) / 32 ? blockDim.x - (dynamic_adv_offset + {max_advance_num} + 32) / 32 : 1)) {{",
+                    f"{indent}for (uint32_t idx = threadIdx.x; idx < n_unit_basic + threadIdx.x; idx = idx + (blockDim.x > max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) ? blockDim.x - max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) : 1)) {{",
                     f"{indent2}__syncthreads();",
                     f"{indent2}if (threadIdx.x == 0) {{ dynamic_adv_offset = 0; }}",
                 ]
@@ -460,7 +478,7 @@ class CudaGenerator(Generator):
             # f"    uint32_t thread_id_in_block = threadIdx.x;",
             f"    input_stream = input_stream + 8 * n_unit_basic * blockIdx.y;",
             f"    tmp_streams = tmp_streams + blockIdx.y * {self.tmp_streams_num} * n_unit_basic;",
-            f"    bs_result_stream = bs_result_stream + blockIdx.y * {regex_num} * n_unit_basic + blockIdx.x * n_unit_basic;",
+            f"    bs_result_stream = bs_result_stream + blockIdx.y * {regex_num} * (n_unit_basic + 1) + blockIdx.x * (n_unit_basic + 1);",
             "",
         ]
         if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
