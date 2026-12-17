@@ -9,6 +9,9 @@ RUN apt-get update && apt-get install -y \
     gnupg wget curl git \
     lsb-release ca-certificates \
     sudo time vim
+RUN echo "deb [trusted=yes] http://dk.archive.ubuntu.com/ubuntu/ xenial main" |  tee -a /etc/apt/sources.list
+RUN echo "deb [trusted=yes] http://dk.archive.ubuntu.com/ubuntu/ xenial universe" |  tee -a /etc/apt/sources.list
+RUN rm -rf /var/lib/apt/lists/*
 RUN add-apt-repository ppa:ubuntu-toolchain-r/test && \
     apt-get update
 RUN apt-get install -y gcc-13 g++-13 llvm-13
@@ -27,10 +30,7 @@ RUN wget https://github.com/Kitware/CMake/releases/download/v3.24.1/cmake-3.24.1
 # Hyperscan
 RUN apt-get install -y ragel nasm libsqlite3-dev pkg-config libgraphviz-dev
 RUN apt-get install -y libz3-dev z3 libicu-dev
-RUN echo "deb http://dk.archive.ubuntu.com/ubuntu/ xenial main" |  tee -a /etc/apt/sources.list
-RUN echo "deb http://dk.archive.ubuntu.com/ubuntu/ xenial universe" |  tee -a /etc/apt/sources.list
 # RUN apt-get update && apt-get install -y g++-5 gcc-5 
-RUN rm -rf /var/lib/apt/lists/*
 
 RUN update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-13 100 && \
     update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-13 100
