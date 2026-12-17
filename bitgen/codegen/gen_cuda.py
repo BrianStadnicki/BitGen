@@ -183,13 +183,17 @@ class CudaGenerator(Generator):
 
         if graph_break_type == -1:
             # Fuse all.
+            if max_advance_num == 0 and insts and isinstance(insts[-1], BsIf):
+                for sub in insts[-1].body_1.body:
+                    if sub.type == BsInstType.STREAMSTORE:
+                        sub.use_or = True
             ms_insts = [inst for inst in insts if inst.type == BsInstType.MATCHSTAR]
             for carry_idx, ms_inst in enumerate(ms_insts):
                 ms_inst.carry_id = carry_idx
             num_ms = len(ms_insts)
+            self.max_num_ms = max(getattr(self, "max_num_ms", 0), num_ms)
             ms_carry_decl = (
                 [
-                    f"{indent}__shared__ uint32_t ms_carry[{num_ms}];",
                     f"{indent}for (uint32_t _i = threadIdx.x; _i < {num_ms}; _i += blockDim.x) {{ ms_carry[_i] = 0U; }}",
                 ]
                 if num_ms > 0
@@ -393,12 +397,12 @@ class CudaGenerator(Generator):
             if  cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
                 string_kernel_start = [
                     f"// Regex: {(regex_str)}",
-                    f'extern "C" __noinline__ __device__ void regex_{insts_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* dyn_stats) {{',
+                    f'extern "C" __noinline__ __device__ void regex_{insts_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry, uint32_t* dyn_stats) {{',
                 ]
             else:
                 string_kernel_start = [
                     f"// Regex: {(regex_str)}",
-                    f'extern "C" __noinline__ __device__ void regex_{insts_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams) {{',
+                    f'extern "C" __noinline__ __device__ void regex_{insts_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry) {{',
                 ]
 
             self.add_lines(kernel_regex_file_handler, string_kernel_start)
@@ -459,11 +463,11 @@ class CudaGenerator(Generator):
             for regex_id in range(regex_num):
                 if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
                     kernel_link_code.append(
-                        f'extern "C" __device__ void regex_{regex_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* dyn_stats);'
+                        f'extern "C" __device__ void regex_{regex_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry, uint32_t* dyn_stats);'
                     )
                 else:
                     kernel_link_code.append(
-                        f'extern "C" __device__ void regex_{regex_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams);'
+                        f'extern "C" __device__ void regex_{regex_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry);'
                     )
 
             assert self.kernel_file_handler != None
@@ -471,9 +475,11 @@ class CudaGenerator(Generator):
 
         block_size = cfg.GLOBAL_CONFIG["block_size"][0]
 
+        max_num_ms = max(1, getattr(self, "max_num_ms", 0))
         string_kernel_start = [
             """extern "C" __global__ void KernelGenerated(uint32_t* input_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* tmp_streams, uint32_t* dyn_stats) {""" if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"] else """extern "C" __global__ void KernelGenerated(uint32_t* input_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* tmp_streams) {""",
             f"    __shared__ uint32_t advance_memory[{block_size} * {max_advance_offset_all + 1}];", # 0 preserve for sync advance.
+            f"    __shared__ uint32_t ms_carry[{max_num_ms}];",
             # f"    uint32_t thread_id = blockIdx.x * blockDim.x + threadIdx.x;",
             # f"    uint32_t thread_id_in_block = threadIdx.x;",
             f"    input_stream = input_stream + 8 * n_unit_basic * blockIdx.y;",
@@ -493,7 +499,7 @@ class CudaGenerator(Generator):
             string_if = "if" if regex_id == 0 else "else if"
             string_invoke_function = [
                 f"{string_if} (blockIdx.x == {regex_id}) {{    // regex_{regex_id}",
-                f"    regex_{regex_id}(input_stream, n_unit_basic, n_char, bs_result_stream, advance_memory, tmp_streams, dyn_stats);" if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"] else f"    regex_{regex_id}(input_stream, n_unit_basic, n_char, bs_result_stream, advance_memory, tmp_streams);",
+                f"    regex_{regex_id}(input_stream, n_unit_basic, n_char, bs_result_stream, advance_memory, tmp_streams, ms_carry, dyn_stats);" if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"] else f"    regex_{regex_id}(input_stream, n_unit_basic, n_char, bs_result_stream, advance_memory, tmp_streams, ms_carry);",
                 # "if(threadIdx.x == 0) { printf(\"regex_id: %d end\\n\", blockIdx.x); }",
                 f"    return;",
                 "}",

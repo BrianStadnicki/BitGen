@@ -202,20 +202,26 @@ static __device__ __forceinline__ uint32_t bs_match_star(
   uint32_t t0 = r1 & r2;
   uint32_t t1 = t0 + r2;
   bool c_out = (t1 < t0);
-  uint32_t carry_in = *carry_ptr & 1U;
+  uint32_t carry_raw = *carry_ptr;
+  uint32_t carry_0 = carry_raw & 1U;
+  uint32_t carry_1 = (carry_raw >> 1) & 1U;
   bool c_in = false;
 
-  if (__syncthreads_or(c_out || (carry_in != 0U))) {
+  if (__syncthreads_or(c_out || (carry_raw != 0U))) {
     uint32_t g_mask = __ballot_sync(0xFFFFFFFF, c_out);
     uint32_t p_mask = __ballot_sync(0xFFFFFFFF, r2 == 0xFFFFFFFF);
     uint32_t warp_id = threadIdx.x >> 5;
     uint32_t lane_id = threadIdx.x & 31;
+    if (warp_id == 0 && !(carry_0 && (p_mask & 1U))) {
+      g_mask |= carry_1;
+    }
 
     __shared__ uint32_t s_warp_g;
     __shared__ uint32_t s_warp_p;
     if (threadIdx.x == 0) {
       s_warp_g = 0;
       s_warp_p = 0;
+      *carry_ptr = 0U;
     }
     __syncthreads();
 
@@ -233,7 +239,7 @@ static __device__ __forceinline__ uint32_t bs_match_star(
     }
     __syncthreads();
 
-    uint32_t blk_seed = (s_warp_g << 1) | carry_in;
+    uint32_t blk_seed = (s_warp_g << 1) | carry_0;
     uint32_t blk_c = ((blk_seed + s_warp_p) ^ s_warp_p) | blk_seed;
     uint32_t warp_c_in = (blk_c >> warp_id) & 1U;
 
@@ -242,8 +248,11 @@ static __device__ __forceinline__ uint32_t bs_match_star(
     c_in = (warp_c >> lane_id) & 1U;
     t1 += c_in;
     bool c_out_final = c_out || (c_in && (t1 == 0U));
-    if (threadIdx.x == step - 1) {
-      *carry_ptr = c_out_final ? 1U : 0U;
+    if (threadIdx.x == step - 1 && c_out_final) {
+      atomicOr(carry_ptr, 1U);
+    }
+    if (threadIdx.x == step && c_out_final) {
+      atomicOr(carry_ptr, 2U);
     }
   }
 
@@ -254,7 +263,7 @@ static __device__ __forceinline__ uint32_t bs_match_star(
 static __device__ __forceinline__ uint32_t bs_match_star(uint32_t op1,
                                                          uint32_t op2) {
   uint32_t dummy_carry = 0U;
-  return bs_match_star(op1, op2, &dummy_carry, 0U);
+  return bs_match_star(op1, op2, &dummy_carry, 0xFFFFFFFFU);
 }
 
 static __device__ __forceinline__ uint32_t
