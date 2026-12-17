@@ -1,7 +1,5 @@
 #!/bin/bash
-fullpath=$(readlink --canonicalize --no-newline $BASH_SOURCE)
-cur_dir=$(cd `dirname ${fullpath}`; pwd)
-# echo ${cur_dir}
+cur_dir=$(pwd)
 
 export PYTHONUNBUFFERED=1
 
