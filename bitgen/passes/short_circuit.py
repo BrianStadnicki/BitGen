@@ -23,38 +23,74 @@ class short_circuit_pass:
         self, insts: list[BsInst], var_name_map: VarNameMap, G: nx.DiGraph[int]
     ) -> list[list[int]]:
         and_chains: list[list[int]] = []
-        roots = range(8)  # first 8 inst are basic streamload
+        roots = [r for r in range(8) if r in G]
         end_node = len(insts) - 1
-        # Get all consecutive and nodes
-        for root in roots:
-            paths: list[list[int]] = list(nx.all_simple_paths(G, source=root, target=end_node))
-            for path in paths:
-                and_mask: list[int] = []
-                for node in path:
-                    if insts[node].type == BsInstType.AND:
-                        and_mask.append(1)
-                    elif insts[node].type in [
-                        BsInstType.WHILE,
-                        BsInstType.ASSIGN,
-                    ]:
-                        and_mask.append(2)  # Skip
-                    else:
-                        and_mask.append(0)  # Terminate
+        if end_node not in G or not roots:
+            return and_chains
 
-                and_chain: list[int] = []
-                for n, m in zip(path, and_mask):
-                    if m == 1:
-                        and_chain.append(n)
-                    elif m == 2:
-                        continue
-                    elif m == 0:
-                        if and_chain:
-                            and_chains.append(and_chain)
-                            and_chain = []
-                    else:
-                        raise ValueError(f"Unknown mask value: {m}")
-                if and_chain:
-                    and_chains.append(and_chain)
+        # Restrict to nodes reachable from roots and able to reach end_node
+        from_roots: set[int] = set()
+        for r in roots:
+            if r not in from_roots:
+                from_roots.add(r)
+                from_roots.update(nx.descendants(G, r))
+        to_end = nx.ancestors(G, end_node) | {end_node}
+        valid = from_roots & to_end
+        if not valid:
+            return and_chains
+
+        skip_types = (BsInstType.WHILE, BsInstType.ASSIGN)
+
+        # For each valid node, compute next reachable AND nodes through 0+ skip_types nodes
+        and_succs: dict[int, list[int]] = {}
+        has_and_pred: set[int] = set()
+        has_non_and_pred: set[int] = set()
+
+        def _next_ands(start: int) -> list[int]:
+            res: list[int] = []
+            stack = [v for v in G.successors(start) if v in valid]
+            seen: set[int] = set()
+            while stack:
+                v = stack.pop()
+                if v in seen:
+                    continue
+                seen.add(v)
+                t = insts[v].type
+                if t == BsInstType.AND:
+                    res.append(v)
+                elif t in skip_types:
+                    for w in G.successors(v):
+                        if w in valid and w not in seen:
+                            stack.append(w)
+            return res
+
+        for u in valid:
+            if insts[u].type == BsInstType.AND:
+                succs = _next_ands(u)
+                and_succs[u] = succs
+                for v in succs:
+                    has_and_pred.add(v)
+                for p in G.predecessors(u):
+                    if p in valid and insts[p].type != BsInstType.AND and insts[p].type not in skip_types:
+                        has_non_and_pred.add(u)
+                        break
+
+        # Start DFS only from AND nodes that have a non-AND predecessor (or no AND predecessor)
+        start_nodes = [
+            u
+            for u in sorted(and_succs)
+            if u not in has_and_pred or u in has_non_and_pred
+        ]
+        for start in start_nodes:
+            stack: list[tuple[int, list[int]]] = [(start, [start])]
+            while stack:
+                u, chain = stack.pop()
+                succs = and_succs.get(u, [])
+                if not succs:
+                    and_chains.append(chain)
+                else:
+                    for v in succs:
+                        stack.append((v, chain + [v]))
 
         return and_chains
 
@@ -137,7 +173,7 @@ class short_circuit_pass:
                 a_node_next = and_chain[a_node_id + 1]
                 break_and_chain.append(a_node)
                 for inst_test in insts[a_node + 1 : a_node_next]:
-                    if inst_test.type == BsInstType.OR:
+                    if inst_test.type in (BsInstType.OR, BsInstType.SCANTHRU):
                         new_and_chains.append(break_and_chain)
                         break_and_chain = []
                         break

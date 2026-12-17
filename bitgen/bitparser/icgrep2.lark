@@ -82,23 +82,24 @@ ONES: "<1>"
 CMP_OP: "<=" | ">=" | "==" | "!=" | "<" | ">"
 ADD_OP: "+" | "-"
 
-// Kernel names may include '@', e.g. FixedMatchSpansKernel1x1_by9@0
-KERNEL_NAME: /[A-Za-z_][A-Za-z0-9_@.-]*/
+// Kernel names may include '@' or single ':', e.g. FixedMatchSpansKernel1x1_by9@0, UCD:adc0...
+KERNEL_NAME: /[A-Za-z_](?:[A-Za-z0-9_@.-]|:(?!:))*/
 
 // LLVM scalar / field-width types in kernel signatures, e.g. i1, i8, i64
 TYPE_NAME: /i[0-9]+/
 
-// Stream binding names may have an adjacent LLVM scalar type glued by PabloPrinter (e.g. basisi8*)
-BINDING_NAME: /[A-Za-z_][A-Za-z0-9_*]*/
+// Stream binding names may have an adjacent LLVM scalar type glued by PabloPrinter (e.g. basisi8*),
+// colons (e.g. General_Category:Decimal_Number), or comma-separated hex ranges (e.g. Byte_78,88)
+BINDING_NAME: /[A-Za-z_][A-Za-z0-9_*:]*(?:,[A-Za-z0-9_*:]+)*/
 
 // Hex mask literals in Ternary(mask, a, b, c) that start with a digit and contain hex letters
 HEX_LITERAL: /[0-9]+[a-fA-F][0-9a-fA-F]*/
 INT: /[0-9]+/
 
 // Variable and function names:
-// - Allows dotted names (e.g. output.matches, pablo.Advance)
+// - Allows dotted names (e.g. output.matches, pablo.Advance) and colons (e.g. General_Category:Decimal_Number)
 // - Allows comma-separated hex ranges in CC names (e.g. Low7_20,2d,41) where no space follows ','
-IDENT: /[A-Za-z_][A-Za-z0-9_.]*(?:,[A-Za-z0-9_.]+)*/
+IDENT: /[A-Za-z_][A-Za-z0-9_.:]*(?:,[A-Za-z0-9_.:]+)*/
 
 COMMENT: /#[^\n]*/
 

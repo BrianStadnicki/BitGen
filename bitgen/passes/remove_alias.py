@@ -59,6 +59,8 @@ class remove_alias_pass:
                 self._replace_while_aliases(sub_inst, while_vars)
                 continue
             for operand_id in range(sub_inst.n_operand):
+                if isinstance(sub_inst, BsAdvance) and operand_id == 1:
+                    continue
                 op = sub_inst.operands[operand_id]
                 if isinstance(op, (int, tuple)) and op in self.alias and op not in while_vars:
                     aliased = self.alias[op]
@@ -124,6 +126,8 @@ class remove_alias_pass:
                     self.alias.pop(inst.ret)
                 # Replace the operand with defined var
                 for operand_id in range(inst.n_operand):
+                    if isinstance(inst, BsAdvance) and operand_id == 1:
+                        continue
                     op = inst.operands[operand_id]
                     if isinstance(op, (int, tuple)) and op in self.alias:
                         aliased = self.alias[op]

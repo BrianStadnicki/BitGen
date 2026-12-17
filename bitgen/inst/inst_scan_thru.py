@@ -4,12 +4,13 @@ from .inst import BsInst, BsInstType
 
 
 class BsScanThru(BsInst):
-    def __init__(self, operands: tuple[int, int], ret: int = 0) -> None:
+    def __init__(self, operands: tuple[int, int], ret: int = 0, advance_first: bool = False) -> None:
         super().__init__(BsInstType.SCANTHRU, operands, ret)
         self.n_operand = 2
         self.operand1: int = operands[0]
         self.operand2: int = operands[1]
         self.ret = ret
+        self.advance_first: bool = advance_first
 
     # def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
     #     ret = self.get_var_name(var_map, self.ret)
@@ -45,8 +46,8 @@ class BsScanThru(BsInst):
         ret = self.get_var_name_cuda(var_map, self.ret)
         operand1 = self.get_var_name_cuda(var_map, self.operand1)
         operand2 = self.get_var_name_cuda(var_map, self.operand2)
-        operation = "bs_scan_thru"
-        code = f"{indent}{self.ret_type}{ret} = {operation}({operand1}, {operand2});"
+        operation = "bs_advance_then_scan_to" if self.advance_first else "bs_scan_to"
+        code = f"{indent}{self.ret_type}{ret} = {operation}({operand1}, {operand2}, advance_memory);"
         if self.comment != "":
             code += f" // {self.comment}"
         return code

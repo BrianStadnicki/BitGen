@@ -96,13 +96,13 @@ class BsWhile(BsInst):
         subgraph_in_while = self.break_insts(insts)
         for insts in subgraph_in_while:
             insts_type = [inst.type for inst in insts]
-            if BsInstType.SCANTHRU in insts_type:
+            if graph_break_type != -1 and BsInstType.SCANTHRU in insts_type:
                 code_scanthru = self.lower_subgraph_scanthru(
                     insts, var_map, var_define_map, None, indent2
                 )
                 codes.append(code_scanthru)
                 codes.append(f"{indent2}__syncthreads();")
-            if BsInstType.WHILE in insts_type:
+            elif BsInstType.WHILE in insts_type:
                 var_define_map_copy = var_define_map.copy()
                 for inst in insts:
                     codes.append(

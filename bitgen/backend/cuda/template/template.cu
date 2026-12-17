@@ -311,6 +311,27 @@ static __device__ __forceinline__ uint32_t BSAdvanceRightFunctionSync_fs(
   return result;
 }
 
+static __device__ __noinline__ uint32_t bs_scan_to(
+    uint32_t cur, uint32_t m, uint32_t *advance_memory) {
+  uint32_t not_m = ~m;
+  uint32_t res = 0U;
+  #pragma unroll 1
+  for (int i = 0; i < 4; ++i) {
+    res |= (cur & m);
+    uint32_t rem = cur & not_m;
+    if (i < 3) {
+      cur = BSAdvanceRightFunctionSync_fs(rem, 1, advance_memory);
+    }
+  }
+  return res;
+}
+
+static __device__ __noinline__ uint32_t bs_advance_then_scan_to(
+    uint32_t x, uint32_t m, uint32_t *advance_memory) {
+  uint32_t cur = BSAdvanceRightFunctionSync_fs(x, 1, advance_memory);
+  return bs_scan_to(cur, m, advance_memory);
+}
+
 // static __device__ __forceinline__ uint32_t
 // get_value_with_bit_offset_right_block(
 //     uint32_t *advance_memory, const uint32_t advance_memory_size,
