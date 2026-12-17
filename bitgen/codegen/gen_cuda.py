@@ -186,7 +186,7 @@ class CudaGenerator(Generator):
                     f"{indent}__shared__ uint32_t zero_flag;",
                     f"{indent}uint32_t iter_number = 0;",
                     f"{indent}uint32_t loop_counter = 0;",
-                    f"{indent}for (uint32_t idx = threadIdx.x; idx < n_unit_basic + threadIdx.x; idx = idx + blockDim.x - (dynamic_adv_offset + {max_advance_num} + 32) / 32) {{",
+                    f"{indent}for (uint32_t idx = threadIdx.x; idx < n_unit_basic + threadIdx.x; idx = idx + (blockDim.x > (dynamic_adv_offset + {max_advance_num} + 32) / 32 ? blockDim.x - (dynamic_adv_offset + {max_advance_num} + 32) / 32 : 1)) {{",
                     f"{indent2}__syncthreads();",
                     f"{indent2}if (threadIdx.x == 0) {{ dynamic_adv_offset = 0; }}",
                 ]
@@ -206,7 +206,7 @@ class CudaGenerator(Generator):
                     f"{indent}__shared__ uint32_t dynamic_adv_offset;",
                     f"{indent}__shared__ uint32_t zero_flag;",
                     f"{indent}uint32_t loop_counter = 0;",
-                    f"{indent}for (uint32_t idx = threadIdx.x; idx < n_unit_basic + threadIdx.x; idx = idx + blockDim.x - (dynamic_adv_offset + {max_advance_num} + 32) / 32) {{",
+                    f"{indent}for (uint32_t idx = threadIdx.x; idx < n_unit_basic + threadIdx.x; idx = idx + (blockDim.x > (dynamic_adv_offset + {max_advance_num} + 32) / 32 ? blockDim.x - (dynamic_adv_offset + {max_advance_num} + 32) / 32 : 1)) {{",
                     f"{indent2}__syncthreads();",
                     f"{indent2}if (threadIdx.x == 0) {{ dynamic_adv_offset = 0; }}",
                 ]

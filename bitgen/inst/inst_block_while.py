@@ -61,7 +61,7 @@ class BsWhile(BsInst):
 
         if graph_break_type == -1:
             codes.append(f"{indent}if (threadIdx.x == 0) {{loop_counter = 0;}}")
-            codes.append(f"{indent}while (!block_all_zeros_{cfg.GLOBAL_CONFIG["pass_zbs_skipping"]}({condition_name}, &zero_flag)) {{")
+            codes.append(f"{indent}while (!block_all_zeros_{cfg.GLOBAL_CONFIG["pass_zbs_skipping"]}((idx < n_unit_basic ? {condition_name} : 0U), &zero_flag)) {{")
             codes.append(
                 f"{indent}    if (threadIdx.x == 0) {{ loop_counter +=1 ; }}"
             )

@@ -15,6 +15,7 @@ from ..inst import (
     BsStreamDefine,
     BsStreamLoad,
     BsStreamStore,
+    BsWhile,
     BsXor,
     VarNameMap,
 )
@@ -39,13 +40,51 @@ class remove_alias_pass:
         self.define_pos: dict[int | tuple[int, ...], int] = {}  # var_id -> inst_id
         self.alias: dict[int | tuple[int, ...], int] = {}  # alias -> defined_var_id
 
+    def _collect_while_vars(self, insts: list[BsInst]) -> set[int | tuple[int, ...]]:
+        while_vars: set[int | tuple[int, ...]] = set()
+        for inst in insts:
+            if isinstance(inst, BsWhile):
+                while_vars.add(inst.condition)
+                for sub_inst in inst.body.body:
+                    if sub_inst.ret != -1:
+                        while_vars.add(sub_inst.ret)
+                while_vars.update(self._collect_while_vars(list(inst.body.body)))
+        return while_vars
+
+    def _replace_while_aliases(
+        self, while_inst: BsWhile, while_vars: set[int | tuple[int, ...]]
+    ) -> None:
+        for sub_inst in while_inst.body.body:
+            if isinstance(sub_inst, BsWhile):
+                self._replace_while_aliases(sub_inst, while_vars)
+                continue
+            for operand_id in range(sub_inst.n_operand):
+                op = sub_inst.operands[operand_id]
+                if isinstance(op, (int, tuple)) and op in self.alias and op not in while_vars:
+                    aliased = self.alias[op]
+                    if isinstance(sub_inst, (BsAssign, *UnaryIntInst)):
+                        sub_inst.operand1 = aliased
+                        sub_inst.operands = (aliased,)
+                    elif isinstance(sub_inst, BinaryIntInst):
+                        if operand_id == 0:
+                            sub_inst.operand1 = aliased
+                            sub_inst.operands = (aliased, sub_inst.operand2)
+                        else:
+                            sub_inst.operand2 = aliased
+                            sub_inst.operands = (sub_inst.operand1, aliased)
+                    elif isinstance(sub_inst, BsMatch) and operand_id == 0:
+                        sub_inst.operand1 = aliased
+                        sub_inst.operands = (aliased, sub_inst.operand2)
+
     def run(
         self, insts: list[BsInst], var_name_map: VarNameMap
     ) -> tuple[list[BsInst], VarNameMap]:
         new_insts: list[BsInst | None] = list(insts)
+        while_vars = self._collect_while_vars(insts)
         for inst_id, inst in enumerate(insts):
             # Update define position
-            if inst.type == BsInstType.WHILE:
+            if isinstance(inst, BsWhile):
+                self._replace_while_aliases(inst, while_vars)
                 continue
             self.define_pos[inst.ret] = inst_id
             if isinstance(inst, BsAssign):
@@ -61,7 +100,11 @@ class remove_alias_pass:
                             target.operands = (self.alias[operand],)
                     continue
                 # while
-                if ret_name.startswith("test") or ret_name.startswith("accum"):
+                if (
+                    ret_name.startswith("test")
+                    or ret_name.startswith("accum")
+                    or inst.ret in while_vars
+                ):
                     operand = inst.operand1
                     if isinstance(operand, (int, tuple)) and operand in self.alias:
                         target = new_insts[inst_id]

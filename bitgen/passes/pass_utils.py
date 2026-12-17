@@ -104,6 +104,18 @@ variable index in list : dependencies
 dependencies 0: CC expression (only BsStreamLoad, constants, bitwise ops)
 dependencies 1: All other (includes operations like Advance and MatchStar)
 """
+def _mark_while_body_dependencies(
+    while_inst: BsWhile, dependencies: dict[int, int]
+) -> None:
+    for sub_inst in while_inst.body.body:
+        if isinstance(sub_inst, BsWhile):
+            _mark_while_body_dependencies(sub_inst, dependencies)
+            continue
+        ret = sub_inst.ret
+        if isinstance(ret, int) and ret != -1:
+            dependencies[ret] = 1
+
+
 def build_dependencies_classifier(insts: list[BsInst], var_name_map: VarNameMap) -> dict[int, int]:
     dependencies: dict[int, int] = {}
 
@@ -112,6 +124,9 @@ def build_dependencies_classifier(insts: list[BsInst], var_name_map: VarNameMap)
 
     for i in range(len(insts)):
         inst: BsInst = insts[i]
+        if isinstance(inst, BsWhile):
+            _mark_while_body_dependencies(inst, dependencies)
+            continue
         ret = inst.ret
 
         if ret == -1 or isinstance(ret, tuple):

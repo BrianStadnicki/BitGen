@@ -24,7 +24,10 @@ class BsStreamLoad(BsInst):
         super().lower_to_cuda(var_map, indent, var_define_map)
         ret = self.get_var_name_cuda(var_map, self.ret)
         operand1 = self.get_var_name_cuda(var_map, self.operand1)
-        code = f"{indent}{self.ret_type}{ret} = {operand1}[{self.stream_index}];"
+        if self.stream_index.startswith("idx "):
+            code = f"{indent}{self.ret_type}{ret} = (idx < n_unit_basic) ? {operand1}[{self.stream_index}] : 0U;"
+        else:
+            code = f"{indent}{self.ret_type}{ret} = {operand1}[{self.stream_index}];"
         if self.comment != "":
             code += f" // {self.comment}"
         return code

@@ -137,10 +137,10 @@ class cc_advance_pass:
                         break
                     if inst_in_while.n_operand == 2:
                         if isinstance(inst_in_while, BsAdvance):
+                            # BsAdvance inside BsWhile is executed at runtime (not eliminated),
+                            # so it does not add un-applied advance debt.
                             advance_count = self.get_advance_count(inst_in_while.operand1)
-                            self.advance_count[inst_in_while.ret] = advance_count + int(
-                                inst_in_while.operand2
-                            )
+                            self.advance_count[inst_in_while.ret] = advance_count
                         elif isinstance(inst_in_while, BsAnd):
                             advance_count_operand1 = self.get_advance_count(
                                 inst_in_while.operand1
@@ -176,14 +176,36 @@ class cc_advance_pass:
 
                                 if inst_in_while.operand1 == align_operand:
                                     inst_in_while.operand1 = cc_adv_id
+                                    inst_in_while.operands = (cc_adv_id, inst_in_while.operand2)
                                 else:
                                     inst_in_while.operand2 = cc_adv_id
+                                    inst_in_while.operands = (inst_in_while.operand1, cc_adv_id)
+                            else:
+                                assert isinstance(ret_id, int)
+                                self.advance_count[ret_id] = max(
+                                    advance_count_operand1, advance_count_operand2
+                                )
+                        elif isinstance(inst_in_while, BinaryIntInst):
+                            assert isinstance(ret_id, int)
+                            self.advance_count[ret_id] = max(
+                                self.get_advance_count(inst_in_while.operand1),
+                                self.get_advance_count(inst_in_while.operand2),
+                            )
 
-                    else:
-                        # Same advance count for the output variable.
-                        pass
+                    elif isinstance(inst_in_while, UnaryIntInst):
+                        assert isinstance(ret_id, int)
+                        assert isinstance(inst_in_while.operand1, (int, tuple))
+                        self.advance_count[ret_id] = self.get_advance_count(
+                            inst_in_while.operand1
+                        )
 
-                if accum_adv_num + len(var_cc_adv) >= cc_advance_max_num:
+                need_flush = accum_adv_num + len(var_cc_adv) >= cc_advance_max_num
+                if not need_flush and first_adv_pos != -1 and accum_adv_num > 0:
+                    need_flush = any(
+                        define_pos.get(cc_var, -1) >= first_adv_pos
+                        for cc_var, _, _ in var_cc_adv
+                    )
+                if need_flush:
                     self.insert_cc_shared_memory_store(
                         adv_var_stored,
                         inst_id,
@@ -209,6 +231,8 @@ class cc_advance_pass:
                     var_cc_adv = []
 
                 for cc_var, cc_adv_id, adv_count in var_cc_adv:
+                    if first_adv_pos == -1:
+                        first_adv_pos = inst_id
                     if (
                         cfg.GLOBAL_CONFIG["pass_cc_advanced_merge_cc"]
                         and cc_var in adv_var_stored
