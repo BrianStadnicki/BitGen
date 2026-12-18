@@ -18,12 +18,14 @@
                 "ms-python.python",
                 "ms-python.debugpy",
                 "ms-python.vscode-python-envs",
-                "ms-vscode-remote.remote-containers"
+                "ms-vscode-remote.remote-containers",
+                "google.google-antigravity"
             ]
         }
     },
     "mounts": [
-        "source=../BitGen,target=/BitGen,type=bind,consistency=cache"
+        "source=../BitGen,target=/BitGen,type=bind,consistency=cache",
+        "source=../BitGen/.gemini,destination=/root/.gemini,type=bind"
     ],
     "runArgs": [
         "--network=host",

@@ -20,3 +20,5 @@ datasets*.tar.gz
 !scripts/datasets
 raw_results/*
 boost_1_86_0/*
+.gemini
+.gemini_backup

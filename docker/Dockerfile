@@ -64,6 +64,11 @@ RUN wget https://archives.boost.io/release/1.86.0/source/boost_1_86_0.tar.gz \
     && cd ../ \
     && rm boost_1_86_0.tar.gz
 
+RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+RUN source $HOME/.local/bin/env
+RUN uv tool install -p 3.13 serena-agent
+RUN serena init
+
 CMD ["bash", "--login"]
 
 ENV PYTHONUNBUFFERED=1
