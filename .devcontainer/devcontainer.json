@@ -25,17 +25,18 @@
             ]
         }
     },
-    "workspaceFolder": "/BitGen",
-    "workspaceMount": "source=../BitGen,target=/BitGen,type=bind,consistency=cache",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/BitGen,type=bind,consistency=cache",
+    "workspaceFolder": "/workspaces/BitGen",
     "mounts": [
-        "source=../BitGen/.gemini,destination=/root/.gemini,type=bind"
+        "source=../BitGen/.gemini,destination=/root/.gemini,type=bind",
+        "source=/sys/devices/system,target=/sys/devices/system,type=bind,readonly=true"
     ],
     "runArgs": [
-        "--network=host",
         "--cap-add=SYS_ADMIN",
         "--cap-add=SYS_PTRACE",
         "--security-opt=seccomp=unconfined",
         "--gpus",
-        "all"
+        "all",
+        "--privileged"
     ]
 }
