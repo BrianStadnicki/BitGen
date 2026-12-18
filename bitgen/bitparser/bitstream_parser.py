@@ -421,6 +421,7 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
         self.uses_indexing: bool = False
         self.used_cc_streams: set[str] = set()
         self._tmp_counter: int = 0
+        self._i8_repeats: dict[int, int] = {}
 
     def _new_tmp(self, prefix: str = "tmp") -> int:
         self._tmp_counter += 1
@@ -658,6 +659,34 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
                         lhs, op_tok, rhs = raw_arg.children
                         assert isinstance(lhs, int) and isinstance(rhs, int)
                         op_str = str(op_tok)
+                        basis7_var = self._parser.add_var("basis7")
+                        i8_val: int | None = None
+                        if lhs == basis7_var and rhs in self._i8_repeats:
+                            i8_val = self._i8_repeats[rhs]
+                        elif rhs == basis7_var and lhs in self._i8_repeats:
+                            i8_val = self._i8_repeats[lhs]
+                        if i8_val is not None:
+                            insts: list[BsInst] = []
+                            terms: list[int] = []
+                            for i in range(8):
+                                b_var = self._parser.add_var(f"basis{i}")
+                                if (i8_val >> (7 - i)) & 1:
+                                    terms.append(b_var)
+                                else:
+                                    not_tmp = self._new_tmp("i8_not")
+                                    insts.append(BsNot((b_var,), not_tmp))
+                                    terms.append(not_tmp)
+                            acc = terms[0]
+                            for idx_t, t in enumerate(terms[1:]):
+                                is_last = idx_t == len(terms) - 2
+                                out_var = ret if (is_last and op_str == "==") else self._new_tmp("i8_and")
+                                insts.append(BsAnd((acc, t), out_var))
+                                acc = out_var
+                            if op_str == "!=":
+                                insts.append(BsNot((acc,), ret))
+                            elif op_str != "==":
+                                raise AssertionError(f"Unsupported cmp_op in InFile: {op_str}")
+                            return insts
                         if op_str == "==":
                             xor_tmp = self._new_tmp("cmp_xor")
                             return [
@@ -695,10 +724,14 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
                     assert isinstance(call_args, tuple) and len(call_args) == 2
                     width, val = call_args
                     assert isinstance(width, int) and isinstance(val, int)
+                    if width == 8:
+                        self._i8_repeats[ret] = val
                     if val == 0:
                         return BsAssign((self._parser.add_var("0"),), ret)
                     if val == (1 << width) - 1:
                         return BsAssign((self._parser.add_var("1"),), ret)
+                    if width == 8:
+                        return BsAssign((self._parser.add_var("0"),), ret)
                     raise AssertionError(f"Unsupported Repeat({width}, {val})")
                 case _:
                     raise AssertionError(f"Unmatched operation stmt {operation}")

@@ -1,3 +1,7 @@
+ - ensure there aren't any python type errors where possible
+ - monitor for correctness regressions with scripts/check_counts.py
+ - comment for describing how/why, not what
+
 # Serena Python Workflow
 
 When reading, exploring, or editing Python code in this repository:
