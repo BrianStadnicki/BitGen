@@ -72,7 +72,7 @@ CMD ["bash", "--login"]
 
 ENV PYTHONUNBUFFERED=1
 
-ENV BITGEN_ROOT=/BitGen
+ENV BITGEN_ROOT=/workspaces/BitGen
 ENV PATH=${BITGEN_ROOT}/parabix-devel/build/bin:${PATH}
 ENV PATH=${BITGEN_ROOT}/hscompile/build:${PATH}
 ENV PATH=${BITGEN_ROOT}/ngAP/code/build/bin:${PATH}
