@@ -630,14 +630,14 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
                     call_args = operation[1]
                     assert isinstance(call_args, tuple) and len(call_args) == 2
                     assert isinstance(call_args[0], int) and isinstance(call_args[1], int)
-                    if call_args[1] == self._parser.add_var("1"):
+                    if call_args[1] in (self._parser.add_var("1"), self._parser.add_var("mIndexing_0")):
                         return BsAdvance((call_args[0], 1), ret)
                     return BsScanThru((call_args[0], call_args[1]), ret, advance_first=True)
                 case "ScanTo":
                     call_args = operation[1]
                     assert isinstance(call_args, tuple) and len(call_args) == 2
                     assert isinstance(call_args[0], int) and isinstance(call_args[1], int)
-                    if call_args[1] == self._parser.add_var("1"):
+                    if call_args[1] in (self._parser.add_var("1"), self._parser.add_var("mIndexing_0")):
                         return BsAssign((call_args[0],), ret)
                     return BsScanThru((call_args[0], call_args[1]), ret, advance_first=False)
                 case "MatchStar":
