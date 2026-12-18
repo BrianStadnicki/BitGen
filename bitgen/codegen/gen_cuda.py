@@ -119,6 +119,8 @@ class CudaGenerator(Generator):
         code_lines: list[str] = []
         for _, inst in enumerate(insts):
             inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
+            if inst.ret is not None and var_name_map.get(inst.ret) == "SOT":
+                inst_string += f"\n{indent}if (idx > 0 && threadIdx.x == 0) SOT &= ~0x80000000U;"
             # First 8 instructions are for bistream assignment
             # if inst_id < 8:
             #     comment_pos = inst_string.find("//")
