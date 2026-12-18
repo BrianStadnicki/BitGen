@@ -26,7 +26,10 @@ from .log import MyLogger
 
 import argparse
 from colorama import Fore, Style
+import hashlib
+import multiprocessing
 import os
+from pathlib import Path
 import re
 import importlib
 import sys
@@ -105,6 +108,46 @@ def validation(
         return icgrep_count
 
     multi_input = cfg.GLOBAL_CONFIG["multi_input"]
+    repeat_input = cfg.GLOBAL_CONFIG["repeat_input"]
+    input_size = cfg.GLOBAL_CONFIG["input_size"]
+
+    cache_file: Path | None = None
+    if not os.environ.get("BITGEN_NO_ICGREP_CACHE"):
+        input_stat = os.stat(input_path)
+        key_payload = json.dumps(
+            {
+                "regex": regex,
+                "input_path": os.path.abspath(input_path),
+                "input_size": input_size,
+                "input_mtime_ns": input_stat.st_mtime_ns,
+                "input_file_size": input_stat.st_size,
+                "repeat_input": repeat_input,
+                "multi_input": multi_input,
+                "as_one_group": as_one_group,
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+        cache_key = hashlib.sha256(key_payload).hexdigest()[:24]
+        cache_dir = Path(".cache_bitgen") / "icgrep_counts"
+        cache_file = cache_dir / f"{cache_key}.json"
+        if cache_file.exists():
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            validation_count = cached["validation_count"]
+            validation_array = cached["validation_array"]
+            global_timer.append_data("run_regex", "ref_count", validation_count)
+            if validation_count != result.get_count():
+                print(
+                    f"{Fore.RED}Validation Failed: bs_count: {result.get_count()}, icgrep_count: {validation_count}{Style.RESET_ALL}"
+                )
+                print(validation_array)
+                for nz_id, nz in enumerate(result.get_count_array()):
+                    if nz != validation_array[nz_id]:
+                        print(f"Count array {nz_id}: {nz} Expected: {validation_array[nz_id]}")
+                        print(f"    {regex[nz_id]}") # pyright: ignore[reportPossiblyUnboundVariable]
+                return False
+            print(f"Validation Passed: count {result.get_count()} (cached)")
+            return True
+
     validation_count = 0
     validation_array: list[int] = []
 
@@ -140,6 +183,18 @@ def validation(
             )
             validation_count += matches
             validation_array.append(matches)
+
+    if cache_file is not None:
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(
+            json.dumps(
+                {
+                    "validation_count": validation_count,
+                    "validation_array": validation_array,
+                }
+            ),
+            encoding="utf-8",
+        )
 
     global_timer.append_data("run_regex", "ref_count", validation_count)
     if validation_count != result.get_count():
@@ -314,10 +369,12 @@ def pablo_list2kernel(
     # pablo to IR
     insts_list: list[list[BsInst]] = [[] for _ in range(len(pablo_paths))]
     var_name_map_list: list[VarNameMap] = [{} for _ in range(len(pablo_paths))]
-    parallel_pablo2kernel = True
+    parallel_pablo2kernel = bool(cfg.GLOBAL_CONFIG.get("parallel_compile_parabix", 1))
     if not cfg.GLOBAL_CONFIG["use_cached_code"]:
         if parallel_pablo2kernel:
-            with concurrent.futures.ProcessPoolExecutor() as executor:
+            with concurrent.futures.ProcessPoolExecutor(
+                mp_context=multiprocessing.get_context("spawn")
+            ) as executor:
                 futures = {
                     executor.submit(
                         _compile_pablo_worker,

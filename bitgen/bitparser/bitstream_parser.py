@@ -653,8 +653,27 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
                 case "InFile":
                     call_args = operation[1]
                     assert isinstance(call_args, tuple) and len(call_args) == 1
-                    assert isinstance(call_args[0], int)
-                    return BsAssign((call_args[0],), ret)
+                    raw_arg = call_args[0]
+                    if isinstance(raw_arg, lark.Tree) and raw_arg.data == "cmp_op":
+                        lhs, op_tok, rhs = raw_arg.children
+                        assert isinstance(lhs, int) and isinstance(rhs, int)
+                        op_str = str(op_tok)
+                        if op_str == "==":
+                            xor_tmp = self._new_tmp("cmp_xor")
+                            return [
+                                BsXor((lhs, rhs), xor_tmp),
+                                BsNot((xor_tmp,), ret),
+                            ]
+                        if op_str == "!=":
+                            return BsXor((lhs, rhs), ret)
+                        raise AssertionError(f"Unsupported cmp_op in InFile: {op_str}")
+                    arg = (
+                        self._parser.add_var(raw_arg)
+                        if isinstance(raw_arg, str)
+                        else raw_arg
+                    )
+                    assert isinstance(arg, int), f"Unexpected InFile arg: {raw_arg!r}"
+                    return BsAssign((arg,), ret)
                 case "Sel":
                     call_args = operation[1]
                     assert isinstance(call_args, tuple) and len(call_args) == 3
@@ -671,6 +690,16 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
                             BsOr((mask_true, mask_false), ret),
                         ]
                     return BsSel((true_val, false_val), cond, ret)
+                case "Repeat":
+                    call_args = operation[1]
+                    assert isinstance(call_args, tuple) and len(call_args) == 2
+                    width, val = call_args
+                    assert isinstance(width, int) and isinstance(val, int)
+                    if val == 0:
+                        return BsAssign((self._parser.add_var("0"),), ret)
+                    if val == (1 << width) - 1:
+                        return BsAssign((self._parser.add_var("1"),), ret)
+                    raise AssertionError(f"Unsupported Repeat({width}, {val})")
                 case _:
                     raise AssertionError(f"Unmatched operation stmt {operation}")
 

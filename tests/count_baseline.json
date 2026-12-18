@@ -1,0 +1,22 @@
+{
+  "brill_slice_20": {
+    "bs_count": 125,
+    "icgrep_count": 125
+  },
+  "snort_slice_mod32": {
+    "bs_count": 0,
+    "icgrep_count": 0
+  },
+  "snort_small_default": {
+    "bs_count": 41,
+    "icgrep_count": 16
+  },
+  "snort_small_matchstar": {
+    "bs_count": 41,
+    "icgrep_count": 16
+  },
+  "snort_small_opt_passes": {
+    "bs_count": 41,
+    "icgrep_count": 16
+  }
+}
