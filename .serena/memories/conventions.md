@@ -1,0 +1,11 @@
+# Conventions & Codegen Invariants
+- **MSB-first bit ordering**: Byte `0` is bit `31` (MSB), byte `31` is bit `0` (LSB). `Advance(x, k)` shifts right (`>> k`, toward higher byte indices); `BSAdvanceLeftFunction` / `BSAdvanceLeftStream` shift left (`<< k`, looking ahead). `bs_match_star` reverses bits via `__brev` before prefix-sum addition and reverses back.
+- **`cc_advance` pass (`bitgen/passes/cc_advance.py`)**:
+  - Do not turn `BsAdvance` into a lazy offset when its result is negated by `BsNot` (e.g., `SOT = ~Advance(v_not, 1)`), because `~Advance(x, k)` has `1`s in `[0..k-1]` while `Advance(~x, k)` has `0`s. Materialize via `BSAdvanceRightFunctionSync_fs`.
+  - Use `BsInstType` / `isinstance` checks and preserve `BsWhile` inner-loop invariance.
+- **Fused loop (`pass_graph_break == -1`) in `bitgen/codegen/gen_cuda.py` & `template.cu`**:
+  - Overlap is clamped to `max(2u, (dynamic_adv_offset + max_advance_num + 32) / 32 + 1)` so `step <= blockDim.x - 2` and the last non-overwritten word has full `BSAdvanceLeftFunction` lookahead.
+  - `bs_match_star` propagates dual carries packed in `*carry_ptr`: bit `0` from `threadIdx.x == step - 1` into `threadIdx.x == 0`, and bit `1` from `threadIdx.x == step` into `threadIdx.x == 1` (guarded by `!(carry_0 && (p_mask & 1U))` to prevent double-carry).
+  - Non-top-level `bs_match_star` (e.g., inside `BsBlockWhile`) uses the 2-arg overload (no shared `ms_carry`).
+  - `BsStreamStore` uses `|=` (`use_or = True`) when `pass_graph_break != -1`, `BsWhile` is present, or `max_advance_num == 0`; otherwise it uses `=` guarded by `if (idx == 0 || threadIdx.x > 0)`.
+- **Type annotations**: Maintain Python 3.10+ type hints (`|`, `list[...]`, `dict[...]`, `VarNameMap`, `VarDefineMap`).
