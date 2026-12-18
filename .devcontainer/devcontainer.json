@@ -19,7 +19,9 @@
                 "ms-python.debugpy",
                 "ms-python.vscode-python-envs",
                 "ms-vscode-remote.remote-containers",
-                "google.google-antigravity"
+                "google.google-antigravity",
+                "nvidia.nsight-vscode-edition",
+                "llvm-vs-code-extensions.vscode-clangd"
             ]
         }
     },

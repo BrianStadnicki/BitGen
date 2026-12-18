@@ -1,5 +1,6 @@
  - ensure there aren't any python type errors where possible
  - monitor for correctness regressions with scripts/check_counts.py
+ - When debugging match count issues and you narrow it down to a small sample run, add that case to the test cases
  - comment for describing how/why, not what
 
 # Serena Python Workflow
