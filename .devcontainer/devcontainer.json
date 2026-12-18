@@ -25,13 +25,16 @@
             ]
         }
     },
+    "workspaceFolder": "/BitGen",
+    "workspaceMount": "source=../BitGen,target=/BitGen,type=bind,consistency=cache",
     "mounts": [
-        "source=../BitGen,target=/BitGen,type=bind,consistency=cache",
         "source=../BitGen/.gemini,destination=/root/.gemini,type=bind"
     ],
     "runArgs": [
         "--network=host",
         "--cap-add=SYS_ADMIN",
+        "--cap-add=SYS_PTRACE",
+        "--security-opt=seccomp=unconfined",
         "--gpus",
         "all"
     ]

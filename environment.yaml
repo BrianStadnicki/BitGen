@@ -131,4 +131,5 @@ dependencies:
       - tzdata==2026.5
       - wadler_lindig==0.1.8
       - wheel==0.48.0
+      - uv==0.14.0
 prefix: /opt/conda/envs/bitgen-py313

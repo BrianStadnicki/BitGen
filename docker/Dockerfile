@@ -45,12 +45,16 @@ RUN conda config --set always_yes yes \
     && conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main \
     && conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r
 
-COPY . /BitGen
 WORKDIR /BitGen
 
+COPY environment.yaml /BitGen/
 RUN conda env create -f environment.yaml -y \
     && source /opt/conda/etc/profile.d/conda.sh \
     && conda activate bitgen-py313
+
+RUN /opt/conda/envs/bitgen-py313/bin/uv tool install -p 3.13 serena-agent \
+    && /opt/conda/envs/bitgen-py313/bin/uv tool update-shell \
+    && /root/.local/bin/serena init
 
 RUN echo "source /opt/conda/etc/profile.d/conda.sh && conda activate bitgen-py313" >> /root/.bashrc
 RUN echo "export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libstdc++.so.6" >> /root/.bashrc
@@ -64,11 +68,6 @@ RUN wget https://archives.boost.io/release/1.86.0/source/boost_1_86_0.tar.gz \
     && cd ../ \
     && rm boost_1_86_0.tar.gz
 
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh
-RUN source $HOME/.local/bin/env
-RUN uv tool install -p 3.13 serena-agent
-RUN serena init
-
 CMD ["bash", "--login"]
 
 ENV PYTHONUNBUFFERED=1
@@ -78,5 +77,5 @@ ENV PATH=${BITGEN_ROOT}/parabix-devel/build/bin:${PATH}
 ENV PATH=${BITGEN_ROOT}/hscompile/build:${PATH}
 ENV PATH=${BITGEN_ROOT}/ngAP/code/build/bin:${PATH}
 ENV PATH=${BITGEN_ROOT}/VASim:${PATH}
+ENV PATH=/root/.local/bin:${PATH}
 ENV CUDA_HOME=/usr/local/cuda
-
