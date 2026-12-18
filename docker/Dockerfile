@@ -29,7 +29,7 @@ RUN wget https://github.com/Kitware/CMake/releases/download/v3.24.1/cmake-3.24.1
 
 # Hyperscan
 RUN apt-get install -y ragel nasm libsqlite3-dev pkg-config libgraphviz-dev
-RUN apt-get install -y libz3-dev z3 libicu-dev
+RUN apt-get install -y libz3-dev z3 libicu-dev zlib1g-dev
 # RUN apt-get update && apt-get install -y g++-5 gcc-5 
 
 RUN update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-13 100 && \
