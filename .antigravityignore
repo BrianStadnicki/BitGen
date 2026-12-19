@@ -1,0 +1,30 @@
+# Dependencies
+venv/
+.venv/
+__pycache__/
+vendor/
+
+# Build outputs & caches
+dist/
+build/
+.next/
+.nuxt/
+out/
+coverage/
+.cache/
+.mypy_cache
+boost_1_86_0
+
+# Media, binaries, logs, and huge data files
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.svg
+*.pdf
+*.mp4
+*.zip
+*.log
+*.csv
+*.sqlite
+*.db
