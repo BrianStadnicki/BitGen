@@ -571,3 +571,38 @@ pablo --BitMovement=Advance --EnableDistribution -- 60.529817   -- same
 pablo --BitMovement=Advance --EnableDistribution --Flatten -- 60.529817   -- same
 
 Distribution law optimisation is good but fails on Snort cases cos of Ternary statements
+
+# Disable CC advance
+
+Big perf improvement 55mbps vs 81mbps
+
+```
+python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_1MB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1         --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r --matchstar
+
+----- Timing Data -----
+  group   exe   app       name  exec_num   duration  avg_duration  input_size    throughput     count  ref_count check
+0  None  None  None  transpose         8   0.132919      0.016615    0.953674  58776.396216       NaN        NaN   NaN
+1  None  None  None  run_regex         8  95.671389     11.958924    0.953674     81.659732  452788.0   452788.0  True
+```
+
+# Protomota
+
+```
+python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Protomata/regex/2340sigs.1chip.icgrep.anml.unique.regex -i=${BITGEN_ROOT}/datasets/ANMLZoo/Protomata/inputs/uniprot_fasta_10MB.input     --input-size=10000 --repeat-input=10000 --multi-input=1  --split-input=1 --regex_num_from_file=1000 --regex_group_number=100     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1       --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=2 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r --matchstar
+
+----- Timing Data -----
+  group   exe   app       name  exec_num     duration  avg_duration  input_size     throughput      count  ref_count check
+0  None  None  None  transpose         8     4.771049      0.596381   95.367432  163748.056234        NaN        NaN   NaN
+1  None  None  None  run_regex         8  1875.184552    234.398069   95.367432     416.625659  6360000.0  6360000.0  True
+```
+
+# ExactMatch
+
+```
+python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/Regex/Bro217/regex/bro217.re.icgrep.anml.unique.regex -i=${BITGEN_ROOT}/datasets/Regex/Bro217/inputs/bro217_depth_s0_p0.75.trace.input     --input-size=10000 --repeat-input=10000 --multi-input=1  --split-input=1 --regex_num_from_file=1000 --regex_group_number=100     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1       --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=2 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r --matchstar
+
+----- Timing Data -----
+  group   exe   app       name  exec_num    duration  avg_duration  input_size     throughput      count  ref_count check
+0  None  None  None  transpose         8    4.766666      0.595833   95.367432  163898.624489        NaN        NaN   NaN
+1  None  None  None  run_regex         8  367.482229     45.935279   95.367432    2125.953144  1520000.0  1520000.0  True
+```
