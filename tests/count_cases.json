@@ -167,5 +167,95 @@
       "--pass-graph-break=-1",
       "--matchstar"
     ]
+  },
+  {
+    "name": "protomata_slice_20",
+    "regex_file": "datasets/ANMLZoo/Protomata/regex/2340sigs.1chip.icgrep.anml.unique.regex",
+    "input_file": "datasets/ANMLZoo/Protomata/inputs/uniprot_fasta_1MB.input",
+    "args": [
+      "--input-size=4096",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=20",
+      "--regex_group_number=20",
+      "--backend=cuda",
+      "--matchstar"
+    ]
+  },
+  {
+    "name": "yara_slice_40",
+    "regex_file": "datasets/AutomataZoo/YARA/code/YARA_wide_rules.icgrep.anml.unique.txt",
+    "input_file": "datasets/AutomataZoo/YARA/benchmarks/YARA_wide/inputs/malware_malz3.input",
+    "args": [
+      "--input-size=1000000",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=40",
+      "--regex_group_number=20",
+      "--backend=cuda",
+      "--matchstar"
+    ]
+  },
+  {
+    "name": "bro217_slice_20",
+    "regex_file": "datasets/Regex/Bro217/regex/bro217.re.icgrep.anml.unique.regex",
+    "input_file": "datasets/Regex/Bro217/inputs/bro217_depth_s0_p0.75.trace.input",
+    "args": [
+      "--input-size=4096",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=20",
+      "--regex_group_number=20",
+      "--backend=cuda",
+      "--matchstar"
+    ]
+  },
+  {
+    "name": "exactmatch_slice_20",
+    "regex_file": "datasets/Regex/ExactMath/regex/exact-math.conf_300-0.re.icgrep.anml.unique.regex",
+    "input_file": "datasets/Regex/ExactMath/inputs/exact-math_depth_s0_p0.75.trace.input",
+    "args": [
+      "--input-size=1000000",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=20",
+      "--regex_group_number=20",
+      "--backend=cuda",
+      "--matchstar"
+    ]
+  },
+  {
+    "name": "ranges1_slice_20",
+    "regex_file": "datasets/Regex/Ranges1/regex/ranges1.conf_300-0.re.icgrep.anml.unique.regex",
+    "input_file": "datasets/Regex/Ranges1/inputs/ranges1_depth_s0_p0.75.trace.input",
+    "args": [
+      "--input-size=262144",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=20",
+      "--regex_group_number=20",
+      "--backend=cuda",
+      "--matchstar"
+    ]
+  },
+  {
+    "name": "tcp_slice_200",
+    "regex_file": "datasets/Regex/TCP/regex/ranges05.conf_300-0.re.icgrep.anml.unique.regex",
+    "input_file": "datasets/Regex/TCP/inputs/TCP_1MB.input",
+    "args": [
+      "--input-size=1000000",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=200",
+      "--regex_group_number=20",
+      "--backend=cuda",
+      "--matchstar"
+    ]
   }
 ]

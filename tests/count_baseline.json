@@ -18,5 +18,25 @@
   "snort_small_opt_passes": {
     "bs_count": 41,
     "icgrep_count": 16
+  },
+  "bro217_slice_20": {
+    "bs_count": 4,
+    "icgrep_count": 4
+  },
+  "exactmatch_slice_20": {
+    "bs_count": 1,
+    "icgrep_count": 1
+  },
+  "ranges1_slice_20": {
+    "bs_count": 2,
+    "icgrep_count": 2
+  },
+  "yara_slice_40": {
+    "bs_count": 2,
+    "icgrep_count": 2
+  },
+  "tcp_slice_200": {
+    "bs_count": 8,
+    "icgrep_count": 8
   }
 }
