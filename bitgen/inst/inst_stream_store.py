@@ -11,6 +11,7 @@ class BsStreamStore(BsInst):
         self.operation = "bs_stream_store"
         self.use_or: bool = False
         self.use_atomic_or: bool = False
+        self.warp_halo: bool = False
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         code = f"{indent}{self.operation}"
@@ -32,7 +33,10 @@ class BsStreamStore(BsInst):
             code = f"{indent}{ret}[{self.stream_index}] |= {operand1};"
         else:
             if self.stream_index == "idx":
-                code = f"{indent}if (threadIdx.x >= _store_offset) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
+                if self.warp_halo:
+                    code = f"{indent}if (idx == 0U || (threadIdx.x & 31U) > 0U) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
+                else:
+                    code = f"{indent}if (threadIdx.x >= _store_offset) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
             else:
                 code = f"{indent}{self.ret_type}{ret}[{self.stream_index}] = {operand1};"
         if self.comment != "":

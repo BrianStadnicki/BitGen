@@ -332,6 +332,28 @@ static __device__ __forceinline__ uint32_t BSAdvanceRightFunctionSync_fs(
   return result;
 }
 
+static __device__ __forceinline__ uint32_t BSAdvanceRight1_shfl_db(
+    uint32_t bs_input, uint32_t *carry_buf) {
+  uint32_t lane = threadIdx.x & 31U;
+  uint32_t warp = threadIdx.x >> 5;
+  uint32_t prev = __shfl_up_sync(0xFFFFFFFFU, bs_input, 1);
+  if (lane == 31U) {
+    // __funnelshift_r(lo, hi, 1) shifts bit 0 of hi into bit 31 of lo.
+    carry_buf[warp] = bs_input & 1U;
+  }
+  __syncthreads();
+  if (lane == 0U) {
+    prev = (warp > 0U) ? carry_buf[warp - 1] : 0U;
+  }
+  return __funnelshift_r(bs_input, prev, 1);
+}
+
+static __device__ __forceinline__ uint32_t BSAdvanceRight1_warp(
+    uint32_t bs_input) {
+  uint32_t prev = __shfl_up_sync(0xFFFFFFFFU, bs_input, 1);
+  return __funnelshift_r(bs_input, prev, 1);
+}
+
 static __device__ __noinline__ uint32_t bs_scan_to(
     uint32_t cur, uint32_t m, uint32_t *advance_memory) {
   uint32_t not_m = ~m;

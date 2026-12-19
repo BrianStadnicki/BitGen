@@ -4,6 +4,7 @@ import math
 
 from .gen import Generator
 from ..inst import (
+    BsAdvance,
     BsIf,
     BsInst,
     BsInstType,
@@ -53,22 +54,54 @@ class CudaGenerator(Generator):
 
     def get_max_advance_num(self, insts: list[BsInst]) -> int:
         max_advance_offset = 0
-        # if cfg.GLOBAL_CONFIG["pass_cc_advanced"]:
-        #     for inst in insts:
-        #         if inst.type == BsInstType.ADVANCE:
-        #             max_advance_offset = max(max_advance_offset, inst.operand2)
-        # else:
         for inst in insts:
             if inst.type == BsInstType.ADVANCE:
-                # if "Right" in inst.operation:
-                #     if inst.dymatic_offset:
-                #         max_advance_offset += 1
-                #     else:
-                #         max_advance_offset = max(max_advance_offset, inst.operand2)
-                # elif "Left" in inst.operation:
-                #     max_advance_offset += 1
                 max_advance_offset += 1
         return max_advance_offset
+
+    def _is_warp_halo_eligible(self, insts: list[BsInst]) -> bool:
+        """Return True if a fused-loop kernel can use barrier-free overlapping warps.
+
+        Requires no match_star, while, scan_thru, left-advance, or cc_advance
+        shared-memory accesses, and total static right-advance depth < 32 bits so
+        that only lane 0 of each warp is invalidated as a halo word.
+        """
+        if cfg.GLOBAL_CONFIG["pass_graph_break"] != -1:
+            return False
+        if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
+            return False
+        total_adv = 0
+        for idx, inst in enumerate(insts):
+            if inst.type in (BsInstType.WHILE, BsInstType.MATCHSTAR, BsInstType.SCANTHRU, BsInstType.SCANTHRUSTREAM):
+                return False
+            if isinstance(inst, BsIf):
+                # Only allow the trailing store guard wrapping BsStreamStore.
+                if idx != len(insts) - 1:
+                    return False
+                for sub in inst.body_1.body:
+                    if sub.type != BsInstType.STREAMSTORE:
+                        return False
+                    if getattr(sub, "use_or", False) or getattr(sub, "use_atomic_or", False):
+                        return False
+                    if getattr(sub, "stream_index", "") != "idx":
+                        return False
+                if inst.body_2 is not None and len(inst.body_2.body) > 0:
+                    return False
+                continue
+            if inst.type == BsInstType.STR:
+                s = getattr(inst, "str", "")
+                if "advance_memory[" in s:
+                    return False
+                continue
+            if isinstance(inst, BsAdvance):
+                if not inst.operation.startswith("BSAdvanceRightFunctionSync"):
+                    return False
+                if inst.operand2 != 1 or inst.dymatic_offset is not None:
+                    return False
+                if inst.shared_adv_mem_offset != "0":
+                    return False
+                total_adv += 1
+        return 0 < total_adv < 32
 
     def lower_kernel_wrapper(self) -> None:
         template_path = os.path.join(
@@ -116,9 +149,44 @@ class CudaGenerator(Generator):
         indent: str,
         file_handler: TextIOWrapper,
     ) -> None:
+        use_shfl_adv = bool(cfg.GLOBAL_CONFIG["shfl_sync_advance"])
+        use_warp_halo = bool(getattr(self, "_active_warp_halo", False))
+        block_size = cfg.GLOBAL_CONFIG["block_size"][0]
+        max_advance_offset_all = cfg.GLOBAL_CONFIG["pass_cc_advanced_max"]
+        n_warps = (block_size + 31) // 32
+        carry_base = block_size * (max_advance_offset_all + 1)
         code_lines: list[str] = []
         for _, inst in enumerate(insts):
-            inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
+            if (
+                use_warp_halo
+                and isinstance(inst, BsAdvance)
+                and inst.operation.startswith("BSAdvanceRightFunctionSync")
+                and inst.operand2 == 1
+                and inst.dymatic_offset is None
+                and inst.shared_adv_mem_offset == "0"
+            ):
+                inst.use_warp_halo = True
+                try:
+                    inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
+                finally:
+                    inst.use_warp_halo = False
+            elif (
+                use_shfl_adv
+                and isinstance(inst, BsAdvance)
+                and inst.operation.startswith("BSAdvanceRightFunctionSync")
+                and inst.operand2 == 1
+                and inst.dymatic_offset is None
+                and inst.shared_adv_mem_offset == "0"
+            ):
+                parity = getattr(self, "_shfl_adv_parity", 0)
+                inst.carry_buf_offset = f"{carry_base + parity * n_warps}"
+                self._shfl_adv_parity = parity ^ 1
+                try:
+                    inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
+                finally:
+                    inst.carry_buf_offset = None
+            else:
+                inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
             if inst.ret is not None and var_name_map.get(inst.ret) == "SOT":
                 inst_string += f"\n{indent}if (idx > 0 && threadIdx.x == 0) SOT &= ~0x80000000U;"
             # First 8 instructions are for bistream assignment
@@ -183,7 +251,26 @@ class CudaGenerator(Generator):
                 global_timer.inst_result.get("loop", 0) + 1
             )
 
-        if graph_break_type == -1:
+        warp_halo_eligible = bool(
+            cfg.GLOBAL_CONFIG["warp_halo_advance"]
+            and self._is_warp_halo_eligible(insts)
+        )
+        self._active_warp_halo = warp_halo_eligible
+
+        if graph_break_type == -1 and warp_halo_eligible:
+            if insts and isinstance(insts[-1], BsIf):
+                for sub in insts[-1].body_1.body:
+                    if sub.type == BsInstType.STREAMSTORE:
+                        sub.warp_halo = True  # type: ignore[attr-defined]
+            input_loop_start = [
+                f"{indent}__shared__ uint32_t zero_flag;",
+                f"{indent}for (uint32_t _base = 0U; _base < n_unit_basic; _base += (blockDim.x >> 5) * 31U) {{",
+                f"{indent2}uint32_t idx = _base + (threadIdx.x >> 5) * 31U + (threadIdx.x & 31U);",
+            ]
+            input_loop_end = [
+                f"{indent}}}",
+            ]
+        elif graph_break_type == -1:
             # Fuse all.
             if max_advance_num == 0 and insts and isinstance(insts[-1], BsIf):
                 for sub in insts[-1].body_1.body:
@@ -263,6 +350,7 @@ class CudaGenerator(Generator):
             self.add_lines(file_handler, input_loop_start)
             self.low_insts(insts, var_name_map, var_define_map, indent2, file_handler)
             self.add_lines(file_handler, input_loop_end)
+        self._active_warp_halo = False
         self.add_lines(file_handler, f"{indent}__syncthreads();")
 
     # tmp_stream_map : offset, [var_stream_id]
@@ -408,6 +496,7 @@ class CudaGenerator(Generator):
                 ]
 
             self.add_lines(kernel_regex_file_handler, string_kernel_start)
+            self._shfl_adv_parity = 0
             self.lower_graph(
                 insts,
                 var_name_map,
@@ -478,9 +567,15 @@ class CudaGenerator(Generator):
         block_size = cfg.GLOBAL_CONFIG["block_size"][0]
 
         max_num_ms = max(1, getattr(self, "max_num_ms", 0))
+        extra_shfl_carry = (
+            2 * ((block_size + 31) // 32)
+            if cfg.GLOBAL_CONFIG["shfl_sync_advance"]
+            else 0
+        )
+        adv_mem_words = block_size * (max_advance_offset_all + 1) + extra_shfl_carry
         string_kernel_start = [
             """extern "C" __global__ void KernelGenerated(uint32_t* input_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* tmp_streams, uint32_t* dyn_stats) {""" if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"] else """extern "C" __global__ void KernelGenerated(uint32_t* input_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* tmp_streams) {""",
-            f"    __shared__ uint32_t advance_memory[{block_size} * {max_advance_offset_all + 1}];", # 0 preserve for sync advance.
+            f"    __shared__ uint32_t advance_memory[{adv_mem_words}];", # 0 preserve for sync advance.
             f"    __shared__ uint32_t ms_carry[{max_num_ms}];",
             # f"    uint32_t thread_id = blockIdx.x * blockDim.x + threadIdx.x;",
             # f"    uint32_t thread_id_in_block = threadIdx.x;",

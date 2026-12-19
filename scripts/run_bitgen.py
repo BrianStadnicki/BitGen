@@ -618,6 +618,20 @@ def main() -> None:
     )
 
     args_parser.add_argument(
+        "--shfl-sync-advance",
+        default=False,
+        action='store_true',
+        help="Use warp shuffle + double-buffered 1-bit cross-warp carry for BSAdvanceRight(..., 1)"
+    )
+
+    args_parser.add_argument(
+        "--warp-halo-advance",
+        default=False,
+        action='store_true',
+        help="Use barrier-free overlapping warps with __shfl_up_sync for eligible fixed-length kernels (max depth < 32)"
+    )
+
+    args_parser.add_argument(
         "--matchstar",
         default=False,
         action='store_true',
@@ -690,6 +704,8 @@ def main() -> None:
     cfg.GLOBAL_CONFIG["parallel_compile_cuda_lto"] = args.parallel_compile_cuda_lto
     cfg.GLOBAL_CONFIG["pass_zbs_skipping"] = args.pass_zbs_skipping
     cfg.GLOBAL_CONFIG["funnelshift_r"] = args.funnelshift_r
+    cfg.GLOBAL_CONFIG["shfl_sync_advance"] = args.shfl_sync_advance
+    cfg.GLOBAL_CONFIG["warp_halo_advance"] = args.warp_halo_advance
     cfg.GLOBAL_CONFIG["matchstar"] = args.matchstar
 
     cfg.GLOBAL_CONFIG["backend"] = args.backend

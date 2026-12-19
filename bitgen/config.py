@@ -39,6 +39,8 @@ class Config(TypedDict):
     backend: str
     pass_zbs_skipping: zbs_config
     funnelshift_r: bool
+    shfl_sync_advance: bool
+    warp_halo_advance: bool
     matchstar: bool
     
 
@@ -101,6 +103,8 @@ GLOBAL_CONFIG: Config = {
     "parallel_compile_cuda_lto": 0,
     "pass_zbs_skipping": "default",
     "funnelshift_r": False,
+    "shfl_sync_advance": False,
+    "warp_halo_advance": False,
     "backend": "cuda",
     "matchstar": False,
 
