@@ -71,6 +71,8 @@ class CudaGenerator(Generator):
         if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
             return False
         total_adv = 0
+        depth: dict[int, int] = {}
+        max_depth = 0
         for idx, inst in enumerate(insts):
             if inst.type in (BsInstType.WHILE, BsInstType.MATCHSTAR, BsInstType.SCANTHRU, BsInstType.SCANTHRUSTREAM):
                 return False
@@ -101,7 +103,26 @@ class CudaGenerator(Generator):
                 if inst.shared_adv_mem_offset != "0":
                     return False
                 total_adv += 1
-        return 0 < total_adv < 32
+                in_depth = depth.get(inst.operand1, 0) if isinstance(inst.operand1, int) else 0
+                out_depth = in_depth + inst.operand2
+                if isinstance(inst.ret, int) and inst.ret >= 0:
+                    depth[inst.ret] = out_depth
+                if out_depth > max_depth:
+                    max_depth = out_depth
+            elif isinstance(inst.ret, int) and inst.ret >= 0:
+                if inst.type == BsInstType.STREAMLOAD:
+                    depth[inst.ret] = 0
+                else:
+                    in_depth = max(
+                        (
+                            depth.get(op, 0)
+                            for op in inst.operands[: inst.n_operand]
+                            if isinstance(op, int)
+                        ),
+                        default=0,
+                    )
+                    depth[inst.ret] = in_depth
+        return total_adv > 0 and max_depth < 32
 
     def lower_kernel_wrapper(self) -> None:
         template_path = os.path.join(
