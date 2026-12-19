@@ -98,8 +98,9 @@ INT: /[0-9]+/
 
 // Variable and function names:
 // - Allows dotted names (e.g. output.matches, pablo.Advance) and colons (e.g. General_Category:Decimal_Number)
+// - Allows '+' in regex-derived names (e.g. none_or_1+)
 // - Allows comma-separated hex ranges in CC names (e.g. Low7_20,2d,41) where no space follows ','
-IDENT: /[A-Za-z_][A-Za-z0-9_.:]*(?:,[A-Za-z0-9_.:]+)*/
+IDENT: /[A-Za-z_][A-Za-z0-9_.:+]*(?:,[A-Za-z0-9_.:+]+)*/
 
 COMMENT: /#[^\n]*/
 
