@@ -74,7 +74,7 @@ class BsWhile(BsInst):
         max_advance_offset = get_max_advance_offset(list(chain(self.body.body)))
         loop_start = [
             # f'{indent2}loop_count++; uint32_t ones_n = bs_ones_num({condition_name}, n_unit_basic); if (threadIdx.x == 0) printf("ones_n: %d, loop_count: %d\\n", ones_n, loop_count);',
-            f"{indent2}for (uint32_t i = 0; i < ceil(1.0 * n_unit_basic / (blockDim.x - {max_advance_offset})); i += 1) {{",
+            f"{indent2}for (uint32_t i = 0, _store_offset = 0U; i < ceil(1.0 * n_unit_basic / (blockDim.x - {max_advance_offset})); i += 1, _store_offset = 1U) {{",
             f"{indent3}int idx = i * (blockDim.x - 1) + threadIdx.x;",
         ]
         loop_end = [

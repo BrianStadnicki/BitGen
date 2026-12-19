@@ -32,7 +32,7 @@ class BsStreamStore(BsInst):
             code = f"{indent}{ret}[{self.stream_index}] |= {operand1};"
         else:
             if self.stream_index == "idx":
-                code = f"{indent}if (idx == 0 || threadIdx.x > 0) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
+                code = f"{indent}if (threadIdx.x >= _store_offset) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
             else:
                 code = f"{indent}{self.ret_type}{ret}[{self.stream_index}] = {operand1};"
         if self.comment != "":

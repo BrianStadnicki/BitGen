@@ -81,5 +81,27 @@
       "--backend=cuda",
       "--matchstar"
     ]
+  },
+  {
+    "name": "brill_halo_no_cc_advance",
+    "regex_file": "datasets_small/brill_halo.regex",
+    "input_file": "datasets/ANMLZoo/Brill/inputs/brill_10MB.input",
+    "args": [
+      "--input-size=10000",
+      "--repeat-input=100",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=-1",
+      "--regex_group_number=1",
+      "--backend=cuda",
+      "--pass-graph-break=-1",
+      "--pass-short-circuit=1",
+      "--pass-short-circuit-start=2",
+      "--pass-short-circuit-interval=1",
+      "--pass-short-circuit-syncpoint=1",
+      "--pass-zbs-skipping=syncthreads_or",
+      "--funnelshift-r",
+      "--matchstar"
+    ]
   }
 ]
