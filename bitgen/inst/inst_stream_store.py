@@ -12,7 +12,7 @@ class BsStreamStore(BsInst):
         self.use_or: bool = False
         self.use_atomic_or: bool = False
         self.warp_halo: bool = False
-        self.chunk_guard: bool = False
+        self.warp_halo_lanes: int = 1
         self.chunk_guard: bool = False
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
@@ -46,7 +46,11 @@ class BsStreamStore(BsInst):
                 if ret != "bs_result_stream":
                     chunk_cond = f" && idx < n_unit_basic{chunk_cond}"
                 if self.warp_halo:
-                    code = f"{indent}if ((idx == 0U || (threadIdx.x & 31U) > 0U){chunk_cond}) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
+                    if self.warp_halo_lanes <= 1:
+                        lane_cond = "idx == 0U || (threadIdx.x & 31U) > 0U"
+                    else:
+                        lane_cond = f"idx < {self.warp_halo_lanes}U || (threadIdx.x & 31U) >= {self.warp_halo_lanes}U"
+                    code = f"{indent}if (({lane_cond}){chunk_cond}) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
                 else:
                     code = f"{indent}if (threadIdx.x >= _store_offset{chunk_cond}) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
             else:

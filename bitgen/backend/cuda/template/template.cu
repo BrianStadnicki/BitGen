@@ -417,6 +417,8 @@ static __device__ __forceinline__ uint32_t BSAdvanceRight1_shfl_db(
 static __device__ __forceinline__ uint32_t BSAdvanceRight1_warp(
     uint32_t bs_input) {
   uint32_t prev = __shfl_up_sync(0xFFFFFFFFU, bs_input, 1);
+  // Lane 0 has no predecessor in the warp; clear to prevent word-0 wraparound.
+  prev = ((threadIdx.x & 31U) == 0U) ? 0U : prev;
   return __funnelshift_r(bs_input, prev, 1);
 }
 
@@ -655,6 +657,10 @@ static __device__ __forceinline__ bool block_all_zeros_syncthreads_or(uint32_t b
                                                        uint32_t *zero_flag) {
   *zero_flag = __syncthreads_or(bs);
   return *zero_flag == 0;
+}
+
+static __device__ __forceinline__ bool warp_all_zeros(uint32_t bs) {
+  return !__any_sync(0xFFFFFFFFU, bs);
 }
 
 static __device__ __forceinline__ bool block_all_zeros2(uint32_t bs, uint32_t *zero_flag) {

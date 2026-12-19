@@ -39,7 +39,7 @@ class short_circuit_pass:
         if not valid:
             return and_chains
 
-        skip_types = (BsInstType.WHILE, BsInstType.ASSIGN)
+        skip_types = (BsInstType.WHILE, BsInstType.ASSIGN, BsInstType.ADVANCE)
 
         # For each valid node, compute next reachable AND nodes through 0+ skip_types nodes
         and_succs: dict[int, list[int]] = {}

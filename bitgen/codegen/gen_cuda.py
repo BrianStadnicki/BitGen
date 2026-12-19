@@ -1,6 +1,7 @@
 from io import TextIOWrapper
 import os
 import math
+import re
 
 from .gen import Generator
 from ..inst import (
@@ -82,49 +83,49 @@ class CudaGenerator(Generator):
             cost *= 1.25
         return cost
 
-    def _is_warp_halo_eligible(self, insts: list[BsInst]) -> bool:
-        """Return True if a fused-loop kernel can use barrier-free overlapping warps.
+    def _warp_halo_lanes(self, insts: list[BsInst]) -> int:
+        """Return required per-warp halo lanes (1..8) for barrier-free warps, or 0.
 
         Requires no match_star, while, scan_thru, left-advance, or cc_advance
-        shared-memory accesses, and total static right-advance depth < 32 bits so
-        that only lane 0 of each warp is invalidated as a halo word.
+        shared-memory accesses. Static right-advance depth determines the number
+        of invalidated leading lanes per warp: ceil(max_depth / 32).
         """
         if cfg.GLOBAL_CONFIG["pass_graph_break"] != -1:
-            return False
+            return 0
         if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
-            return False
+            return 0
         total_adv = 0
         depth: dict[int, int] = {}
         max_depth = 0
         for idx, inst in enumerate(insts):
             if inst.type in (BsInstType.WHILE, BsInstType.MATCHSTAR, BsInstType.SCANTHRU, BsInstType.SCANTHRUSTREAM):
-                return False
+                return 0
             if isinstance(inst, BsIf):
                 # Only allow the trailing store guard wrapping BsStreamStore.
                 if idx != len(insts) - 1:
-                    return False
+                    return 0
                 for sub in inst.body_1.body:
                     if sub.type != BsInstType.STREAMSTORE:
-                        return False
+                        return 0
                     if getattr(sub, "use_or", False) or getattr(sub, "use_atomic_or", False):
-                        return False
+                        return 0
                     if getattr(sub, "stream_index", "") != "idx":
-                        return False
+                        return 0
                 if inst.body_2 is not None and len(inst.body_2.body) > 0:
-                    return False
+                    return 0
                 continue
             if inst.type == BsInstType.STR:
                 s = getattr(inst, "str", "")
                 if "advance_memory[" in s:
-                    return False
+                    return 0
                 continue
             if isinstance(inst, BsAdvance):
                 if not inst.operation.startswith("BSAdvanceRightFunctionSync"):
-                    return False
+                    return 0
                 if inst.operand2 != 1 or inst.dymatic_offset is not None:
-                    return False
+                    return 0
                 if inst.shared_adv_mem_offset != "0":
-                    return False
+                    return 0
                 total_adv += 1
                 in_depth = depth.get(inst.operand1, 0) if isinstance(inst.operand1, int) else 0
                 out_depth = in_depth + inst.operand2
@@ -145,7 +146,17 @@ class CudaGenerator(Generator):
                         default=0,
                     )
                     depth[inst.ret] = in_depth
-        return total_adv > 0 and max_depth < 32
+        if total_adv == 0 or max_depth == 0:
+            return 0
+        halo_lanes = (max_depth + 31) // 32
+        max_allowed = 8
+        if int(cfg.GLOBAL_CONFIG["input_chunks"]) > 1:
+            max_allowed = min(max_allowed, int(cfg.GLOBAL_CONFIG["input_chunk_halo"]))
+        return halo_lanes if halo_lanes <= max_allowed else 0
+
+    def _is_warp_halo_eligible(self, insts: list[BsInst]) -> bool:
+        """Return True if a fused-loop kernel can use barrier-free overlapping warps."""
+        return self._warp_halo_lanes(insts) > 0
 
     def lower_kernel_wrapper(self) -> None:
         template_path = os.path.join(
@@ -244,6 +255,13 @@ class CudaGenerator(Generator):
                 )
             else:
                 inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
+                if use_warp_halo and inst.type == BsInstType.STR and "block_all_zeros_" in inst_string:
+                    # Keep warp_halo barrier-free by using warp-uniform __any_sync instead of __syncthreads_or.
+                    inst_string = re.sub(
+                        r"block_all_zeros_\w+\(([^,]+),\s*&zero_flag\)",
+                        r"warp_all_zeros(\1)",
+                        inst_string,
+                    )
             if inst.ret is not None and var_name_map.get(inst.ret) == "SOT":
                 # Also set bit 31 of SOT's source advance (Advance(~mBarrier, 1)) so downstream
                 # ~(mIndexing_0 | advance) -> ScanTo does not fabricate a line start at threadIdx.x == 0.
@@ -321,10 +339,12 @@ class CudaGenerator(Generator):
                 global_timer.inst_result.get("loop", 0) + 1
             )
 
-        warp_halo_eligible = bool(
-            cfg.GLOBAL_CONFIG["warp_halo_advance"]
-            and self._is_warp_halo_eligible(insts)
+        warp_halo_lanes = (
+            self._warp_halo_lanes(insts)
+            if cfg.GLOBAL_CONFIG["warp_halo_advance"]
+            else 0
         )
+        warp_halo_eligible = warp_halo_lanes > 0
         self._active_warp_halo = warp_halo_eligible
 
         use_chunking = int(cfg.GLOBAL_CONFIG["input_chunks"]) > 1
@@ -333,6 +353,7 @@ class CudaGenerator(Generator):
                 for sub in insts[-1].body_1.body:
                     if sub.type == BsInstType.STREAMSTORE:
                         sub.warp_halo = True  # type: ignore[attr-defined]
+                        sub.warp_halo_lanes = warp_halo_lanes  # type: ignore[attr-defined]
                         if use_chunking:
                             sub.chunk_guard = True  # type: ignore[attr-defined]
             use_prefetch = bool(cfg.GLOBAL_CONFIG["prefetch_basis"])
@@ -361,10 +382,10 @@ class CudaGenerator(Generator):
                 else []
             )
             # Keep warps adjacent at _base so they share L1/L2 cache lines.
+            valid_lanes = 32 - warp_halo_lanes
             input_loop_start = [
-                f"{indent}__shared__ uint32_t zero_flag;",
-                f"{indent}uint32_t _step = (blockDim.x >> 5) * 31U;",
-                f"{indent}uint32_t _lane_off = (threadIdx.x >> 5) * 31U + (threadIdx.x & 31U);",
+                f"{indent}uint32_t _step = (blockDim.x >> 5) * {valid_lanes}U;",
+                f"{indent}uint32_t _lane_off = (threadIdx.x >> 5) * {valid_lanes}U + (threadIdx.x & 31U);",
                 *init_idx_decl,
                 *pf_decls,
                 f"{indent}for (uint32_t _base = {base_init}; _base < {bound_var}; _base += _step) {{",
