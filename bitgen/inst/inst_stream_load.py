@@ -25,7 +25,9 @@ class BsStreamLoad(BsInst):
         ret = self.get_var_name_cuda(var_map, self.ret)
         operand1 = self.get_var_name_cuda(var_map, self.operand1)
         if self.stream_index == "idx" or self.stream_index.startswith("idx "):
-            code = f"{indent}{self.ret_type}{ret} = (idx < n_unit_basic) ? {operand1}[{self.stream_index}] : 0U;"
+            # Treat EOF (bit 31 of word n_unit_basic) as a UTF-8 boundary so ScanTo(..., mIndexing_0) lands on EOF matches.
+            oob_val = "((idx == n_unit_basic) ? 0x80000000U : 0U)" if ret == "mIndexing_0" else "0U"
+            code = f"{indent}{self.ret_type}{ret} = (idx < n_unit_basic) ? {operand1}[{self.stream_index}] : {oob_val};"
         else:
             code = f"{indent}{self.ret_type}{ret} = {operand1}[{self.stream_index}];"
         if self.comment != "":

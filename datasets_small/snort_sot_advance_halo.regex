@@ -1,0 +1,2 @@
+/^[^\r\n]+?([\x22\x27\x3c\x3e\x28\x29]|script|onload|src)/
+/\x2eplf([\?\x5c\x2f]|$)/

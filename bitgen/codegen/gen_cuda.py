@@ -245,7 +245,18 @@ class CudaGenerator(Generator):
             else:
                 inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
             if inst.ret is not None and var_name_map.get(inst.ret) == "SOT":
-                inst_string += f"\n{indent}if (idx > 0 && threadIdx.x == 0) SOT &= ~0x80000000U;"
+                # Also set bit 31 of SOT's source advance (Advance(~mBarrier, 1)) so downstream
+                # ~(mIndexing_0 | advance) -> ScanTo does not fabricate a line start at threadIdx.x == 0.
+                # Only do this when SOT is defined by BsNot (not when loaded from SOT_stream under graph break).
+                adv_op = inst.operands[0]
+                if inst.type == BsInstType.NOT and not isinstance(adv_op, BsInst):
+                    adv_name = inst.get_var_name_cuda(var_name_map, adv_op)
+                    inst_string += (
+                        f"\n{indent}if (idx > 0 && threadIdx.x == 0) {{ "
+                        f"{adv_name} |= 0x80000000U; SOT &= ~0x80000000U; }}"
+                    )
+                else:
+                    inst_string += f"\n{indent}if (idx > 0 && threadIdx.x == 0) SOT &= ~0x80000000U;"
             # First 8 instructions are for bistream assignment
             # if inst_id < 8:
             #     comment_pos = inst_string.find("//")
@@ -382,8 +393,14 @@ class CudaGenerator(Generator):
                 if num_ms > 0
                 else []
             )
+            # Match the 8-word-aligned _store_offset rounding so bs_match_star saves carries at the actual loop stride.
+            base_store_off = (
+                f"(blockDim.x > ((max(2u, ({max_advance_num} + 32) / 32 + 1) + 7u) & ~7u)"
+                f" ? ((max(2u, ({max_advance_num} + 32) / 32 + 1) + 7u) & ~7u)"
+                f" : (blockDim.x > 8u ? blockDim.x - 8u : 1u))"
+            )
             step_setup = [
-                f"{indent}uint32_t _ms_step = (blockDim.x > max(2u, ({max_advance_num} + 32) / 32 + 1) ? blockDim.x - max(2u, ({max_advance_num} + 32) / 32 + 1) : 1);",
+                f"{indent}uint32_t _ms_step = blockDim.x - {base_store_off};",
                 *ms_carry_decl,
             ]
             dyn_idx_init = "_scan_start + threadIdx.x" if use_chunking else "threadIdx.x"

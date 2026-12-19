@@ -3,10 +3,10 @@ from typing import TYPE_CHECKING, Literal, cast
 
 if TYPE_CHECKING:
     from .inst_block import BsBlock
-    from .inst_scan_thru import BsScanThru
 
 from .inst import BsInst, BsInstType
 from .inst import get_max_advance_offset
+from .inst_scan_thru import BsScanThru
 from .inst_scan_thru_stream import BsScanThruStream
 from .. import config as cfg
 

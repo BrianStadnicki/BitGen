@@ -103,5 +103,69 @@
       "--funnelshift-r",
       "--matchstar"
     ]
+  },
+  {
+    "name": "snort_utf8_scanto",
+    "regex_file": "datasets_small/snort_utf8_scanto.regex",
+    "input_file": "datasets/ANMLZoo/Snort/inputs/snort_10MB.input",
+    "args": [
+      "--input-size=10000",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=2",
+      "--regex_group_number=1",
+      "--backend=cuda",
+      "--pass-graph-break=-1",
+      "--matchstar"
+    ]
+  },
+  {
+    "name": "snort_utf8_advscanto",
+    "regex_file": "datasets_small/snort_utf8_advscanto.regex",
+    "input_file": "datasets/ANMLZoo/Snort/inputs/snort_10MB.input",
+    "args": [
+      "--input-size=10000",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=1",
+      "--regex_group_number=1",
+      "--backend=cuda",
+      "--pass-graph-break=-1",
+      "--matchstar"
+    ]
+  },
+  {
+    "name": "snort_sot_advance_halo",
+    "regex_file": "datasets_small/snort_sot_advance_halo.regex",
+    "input_file": "datasets/ANMLZoo/Snort/inputs/snort_10MB.input",
+    "args": [
+      "--input-size=10000",
+      "--repeat-input=100",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=2",
+      "--regex_group_number=1",
+      "--backend=cuda",
+      "--pass-graph-break=-1",
+      "--matchstar"
+    ]
+  },
+  {
+    "name": "snort_utf8_eof_scanto",
+    "regex_file": "datasets_small/snort_utf8_eof_scanto.regex",
+    "input_file": "datasets/ANMLZoo/Snort/inputs/snort_10MB.input",
+    "args": [
+      "--input-size=10000",
+      "--repeat-input=2",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=3",
+      "--regex_group_number=1",
+      "--backend=cuda",
+      "--pass-graph-break=-1",
+      "--matchstar"
+    ]
   }
 ]

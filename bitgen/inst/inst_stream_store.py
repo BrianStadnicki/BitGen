@@ -33,12 +33,13 @@ class BsStreamStore(BsInst):
             code = f"{indent}atomicOr(&{ret}[{self.stream_index}], {operand1});"
         elif self.use_or:
             if self.chunk_guard and self.stream_index == "idx":
-                code = f"{indent}if (idx >= _chunk_start && idx < _chunk_end) {{ {ret}[{self.stream_index}] |= {operand1}; }}"
+                code = f"{indent}if (idx >= _chunk_start && (idx < _chunk_end || (idx == n_unit_basic && _chunk_end == n_unit_basic))) {{ {ret}[{self.stream_index}] |= {operand1}; }}"
             else:
                 code = f"{indent}{ret}[{self.stream_index}] |= {operand1};"
         else:
             if self.stream_index == "idx":
-                chunk_cond = " && idx >= _chunk_start && idx < _chunk_end" if self.chunk_guard else ""
+                # Allow the final chunk to write the extra EOF word at idx == n_unit_basic.
+                chunk_cond = " && idx >= _chunk_start && (idx < _chunk_end || (idx == n_unit_basic && _chunk_end == n_unit_basic))" if self.chunk_guard else ""
                 if self.warp_halo:
                     code = f"{indent}if ((idx == 0U || (threadIdx.x & 31U) > 0U){chunk_cond}) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
                 else:

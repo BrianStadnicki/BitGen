@@ -362,8 +362,10 @@ static __device__ __noinline__ uint32_t bs_scan_to(
   for (int i = 0; i < 4; ++i) {
     res |= (cur & m);
     uint32_t rem = cur & not_m;
-    if (i < 3) {
+    if (i < 3 && __syncthreads_or(rem != 0U)) {
       cur = BSAdvanceRightFunctionSync_fs(rem, 1, advance_memory);
+    } else {
+      break;
     }
   }
   return res;
