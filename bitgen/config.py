@@ -29,6 +29,7 @@ class Config(TypedDict):
     pass_short_circuit_interval: int
     pass_short_circuit_interval_disable: int
     pass_short_circuit_syncpoint: int
+    pass_remat_bitwise: bool
     pass_graph_break: int
     pass_print_graph: int
     pass_inst_stats: int
@@ -94,6 +95,7 @@ GLOBAL_CONFIG: Config = {
     "pass_short_circuit_interval": 0,
     "pass_short_circuit_interval_disable": 0,
     "pass_short_circuit_syncpoint": 0,
+    "pass_remat_bitwise": False,
     "pass_graph_break": 0,
     "pass_print_graph": 0,
     "pass_inst_stats": 0,

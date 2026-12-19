@@ -11,6 +11,7 @@ from .passes import (
     graph_break_pass,
     inst_stats_pass,
     print_computation_graph_pass,
+    remat_bitwise_pass,
     remove_alias_pass,
     short_circuit_pass,
 )
@@ -228,6 +229,10 @@ def run_passes(insts: list[BsInst], var_name_map: VarNameMap) -> list[BsInst]:
     pm.add_pass(
         remove_alias_pass(),
         enabled=True,
+    )
+    pm.add_pass(
+        remat_bitwise_pass(),
+        enabled=bool(cfg.GLOBAL_CONFIG["pass_remat_bitwise"]),
     )
     pm.add_pass(
         print_computation_graph_pass(save_path="computation_graph_1.pdf"),

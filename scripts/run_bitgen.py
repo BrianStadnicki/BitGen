@@ -638,6 +638,13 @@ def main() -> None:
         help="Use matchstar instead of a bit program"
     )
 
+    args_parser.add_argument(
+        "--pass-remat-bitwise",
+        default=False,
+        action='store_true',
+        help="Rematerialize pure-bitwise intermediates once per segment across advance/sync boundaries"
+    )
+
     
     # Debug config
     args_parser.add_argument(
@@ -707,6 +714,7 @@ def main() -> None:
     cfg.GLOBAL_CONFIG["shfl_sync_advance"] = args.shfl_sync_advance
     cfg.GLOBAL_CONFIG["warp_halo_advance"] = args.warp_halo_advance
     cfg.GLOBAL_CONFIG["matchstar"] = args.matchstar
+    cfg.GLOBAL_CONFIG["pass_remat_bitwise"] = args.pass_remat_bitwise
 
     cfg.GLOBAL_CONFIG["backend"] = args.backend
 
