@@ -7,6 +7,7 @@ from .bitstream import Bitstream
 from .inst import BsInst, VarNameMap
 from .passes import (
     PassManager,
+    ascii_advscanto_pass,
     cc_advance_pass,
     graph_break_pass,
     inst_stats_pass,
@@ -228,6 +229,10 @@ def run_passes(insts: list[BsInst], var_name_map: VarNameMap) -> list[BsInst]:
     )
     pm.add_pass(
         remove_alias_pass(),
+        enabled=True,
+    )
+    pm.add_pass(
+        ascii_advscanto_pass(),
         enabled=True,
     )
     pm.add_pass(

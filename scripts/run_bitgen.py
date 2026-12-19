@@ -693,6 +693,12 @@ def main() -> None:
         help="Reuse cached code.",
     )
     args_parser.add_argument(
+        "--scanto-impl",
+        default="bitwise_inline",
+        choices=["iter", "bitwise", "bitwise_inline"],
+        help="CUDA implementation for ScanTo/AdvanceThenScanTo (default: bitwise_inline).",
+    )
+    args_parser.add_argument(
         "--no-pablo-cache",
         default=False,
         action="store_true",
@@ -723,6 +729,7 @@ def main() -> None:
     cfg.GLOBAL_CONFIG["sort_groups_by_cost"] = args.sort_groups_by_cost
     cfg.GLOBAL_CONFIG["input_chunks"] = max(1, int(args.input_chunks))
     cfg.GLOBAL_CONFIG["input_chunk_halo"] = max(0, int(args.input_chunk_halo))
+    cfg.GLOBAL_CONFIG["scanto_impl"] = args.scanto_impl
 
     # Input config
     cfg.GLOBAL_CONFIG["input_size"] = args.input_size

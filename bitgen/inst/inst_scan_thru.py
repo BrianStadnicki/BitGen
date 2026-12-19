@@ -1,5 +1,6 @@
 from typing import Literal
 
+from .. import config as cfg
 from .inst import BsInst, BsInstType
 
 
@@ -46,7 +47,10 @@ class BsScanThru(BsInst):
         ret = self.get_var_name_cuda(var_map, self.ret)
         operand1 = self.get_var_name_cuda(var_map, self.operand1)
         operand2 = self.get_var_name_cuda(var_map, self.operand2)
-        operation = "bs_advance_then_scan_to" if self.advance_first else "bs_scan_to"
+        impl = cfg.GLOBAL_CONFIG.get("scanto_impl", "bitwise_inline")
+        suffix = "" if impl == "iter" else f"_{impl}"
+        base = "bs_advance_then_scan_to" if self.advance_first else "bs_scan_to"
+        operation = f"{base}{suffix}"
         code = f"{indent}{self.ret_type}{ret} = {operation}({operand1}, {operand2}, advance_memory);"
         if self.comment != "":
             code += f" // {self.comment}"

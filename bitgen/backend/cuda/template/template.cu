@@ -377,6 +377,71 @@ static __device__ __noinline__ uint32_t bs_advance_then_scan_to(
   return bs_scan_to(cur, m, advance_memory);
 }
 
+static __device__ __forceinline__ uint32_t bs_scan_to_bitwise_impl(
+    uint32_t cur, uint32_t m, uint32_t *advance_memory) {
+  (void)advance_memory;
+  uint32_t r_cur = __brev(cur);
+  uint32_t r_not_m = __brev(~m);
+  uint32_t r_m_hits = r_cur & ~r_not_m;
+  uint32_t r_pending = r_cur & r_not_m;
+  uint32_t r_sum = r_pending + r_not_m;
+  bool c_out = (r_sum < r_pending);
+  if (__syncthreads_or(c_out)) {
+    uint32_t g_mask = __ballot_sync(0xFFFFFFFFU, c_out);
+    uint32_t p_mask = __ballot_sync(0xFFFFFFFFU, r_not_m == 0xFFFFFFFFU);
+    uint32_t warp_id = threadIdx.x >> 5;
+    uint32_t lane_id = threadIdx.x & 31U;
+    __shared__ uint32_t s_scanto_warp_g;
+    __shared__ uint32_t s_scanto_warp_p;
+    if (threadIdx.x == 0) {
+      s_scanto_warp_g = 0U;
+      s_scanto_warp_p = 0U;
+    }
+    __syncthreads();
+    if (lane_id == 0) {
+      uint32_t warp_g = (uint32_t)((((unsigned long long)g_mask << 1) +
+                                    (unsigned long long)p_mask) >> 32);
+      if (warp_g) {
+        atomicOr(&s_scanto_warp_g, 1U << warp_id);
+      }
+      if (p_mask == 0xFFFFFFFFU) {
+        atomicOr(&s_scanto_warp_p, 1U << warp_id);
+      }
+    }
+    __syncthreads();
+    uint32_t blk_seed = s_scanto_warp_g << 1;
+    uint32_t blk_c = ((blk_seed + s_scanto_warp_p) ^ s_scanto_warp_p) | blk_seed;
+    uint32_t warp_c_in = (blk_c >> warp_id) & 1U;
+    uint32_t seed = (g_mask << 1) | warp_c_in;
+    uint32_t warp_c = ((seed + p_mask) ^ p_mask) | seed;
+    bool c_in = (warp_c >> lane_id) & 1U;
+    r_sum += c_in;
+  }
+  return __brev(r_m_hits | ((r_sum ^ r_not_m) & ~r_not_m));
+}
+
+static __device__ __noinline__ uint32_t bs_scan_to_bitwise(
+    uint32_t cur, uint32_t m, uint32_t *advance_memory) {
+  return bs_scan_to_bitwise_impl(cur, m, advance_memory);
+}
+
+static __device__ __noinline__ uint32_t bs_advance_then_scan_to_bitwise(
+    uint32_t x, uint32_t m, uint32_t *advance_memory) {
+  uint32_t cur = BSAdvanceRightFunctionSync_fs(x, 1, advance_memory);
+  return bs_scan_to_bitwise_impl(cur, m, advance_memory);
+}
+
+static __device__ __forceinline__ uint32_t bs_scan_to_bitwise_inline(
+    uint32_t cur, uint32_t m, uint32_t *advance_memory) {
+  return bs_scan_to_bitwise_impl(cur, m, advance_memory);
+}
+
+static __device__ __forceinline__ uint32_t bs_advance_then_scan_to_bitwise_inline(
+    uint32_t x, uint32_t m, uint32_t *advance_memory) {
+  uint32_t cur = BSAdvanceRightFunctionSync_fs(x, 1, advance_memory);
+  return bs_scan_to_bitwise_impl(cur, m, advance_memory);
+}
+
 // static __device__ __forceinline__ uint32_t
 // get_value_with_bit_offset_right_block(
 //     uint32_t *advance_memory, const uint32_t advance_memory_size,

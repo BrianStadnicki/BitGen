@@ -49,6 +49,7 @@ class Config(TypedDict):
     sort_groups_by_cost: bool
     input_chunks: int
     input_chunk_halo: int
+    scanto_impl: Literal["iter", "bitwise", "bitwise_inline"]
 
     # Backend config: CUDA
     block_size: tuple[int, int, int]
@@ -119,6 +120,7 @@ GLOBAL_CONFIG: Config = {
     "sort_groups_by_cost": False,
     "input_chunks": 1,
     "input_chunk_halo": 0,
+    "scanto_impl": "bitwise_inline",
 
     # Backend config: CUDA
     "block_size": (0, 0, 0),

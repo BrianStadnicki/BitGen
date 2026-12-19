@@ -1,4 +1,5 @@
 from .free_intermediate_tensor import free_intermediate_tensor_pass
+from .ascii_advscanto import ascii_advscanto_pass
 from .cc_advance import cc_advance_pass
 from .short_circuit import short_circuit_pass
 from .print_computation_graph import print_computation_graph_pass
@@ -11,6 +12,7 @@ from .pass_manager import PassManager
 
 __all__ = [
     "PassManager",
+    "ascii_advscanto_pass",
     "cc_advance_pass",
     "free_intermediate_tensor_pass",
     "graph_break_pass",
