@@ -175,25 +175,91 @@ static __device__ __forceinline__ uint32_t bs_add(uint32_t op1, uint32_t op2) {
 //   return result;
 // }
 
-// static __device__ __forceinline__ void
-// bs_scan_thru_stream(uint32_t *op1_stream, uint32_t *op2_stream,
-//                     uint32_t *carry_stream, uint32_t *add_stream,
-//                     uint32_t *result_stream, uint32_t n_unit_basic) {
+static __device__ __noinline__ void bs_scan_thru_stream(
+    const uint32_t *op1_stream, const uint32_t *op2_stream,
+    uint32_t *result_stream, uint32_t n_unit_basic, bool advance_first) {
+  __shared__ uint32_t s_prev_bit;
+  __shared__ uint32_t s_prev_carry;
+  __shared__ uint32_t s_next_carry;
+  __shared__ uint32_t s_warp_last[32];
+  __shared__ uint32_t s_st_warp_g;
+  __shared__ uint32_t s_st_warp_p;
+  if (threadIdx.x == 0U) {
+    s_prev_bit = 0U;
+    s_prev_carry = 0U;
+  }
+  __syncthreads();
 
-//   bs_stream_add(op1_stream, op2_stream, carry_stream, add_stream,
-//   n_unit_basic);
-//   __syncthreads();
-//   for (uint32_t i = 0; i < ceil(1.0 * n_unit_basic / (blockDim.x)); i += 1) {
-//     int idx = i * (blockDim.x) + threadIdx.x;
-//     uint32_t add = add_stream[idx];
-//     uint32_t op2_not = bs_not(op2_stream[idx]);
-//     uint32_t result = bs_and(add, op2_not);
-//     if (idx < n_unit_basic) {
-//       carry_stream[idx] = result;
-//     }
-//   }
-//   __syncthreads();
-// }
+  for (uint32_t base = 0U; base < n_unit_basic; base += blockDim.x) {
+    uint32_t idx = base + threadIdx.x;
+    bool valid = idx < n_unit_basic;
+    uint32_t x = valid ? op1_stream[idx] : 0U;
+    uint32_t m = valid ? op2_stream[idx] : 0U;
+    uint32_t warp_id = threadIdx.x >> 5;
+    uint32_t lane_id = threadIdx.x & 31U;
+
+    uint32_t cur = x;
+    if (advance_first) {
+      uint32_t prev = __shfl_up_sync(0xFFFFFFFFU, x, 1);
+      if (lane_id == 31U) {
+        s_warp_last[warp_id] = x;
+      }
+      __syncthreads();
+      if (lane_id == 0U) {
+        prev = (warp_id == 0U) ? s_prev_bit : s_warp_last[warp_id - 1U];
+      }
+      cur = __funnelshift_r(x, prev, 1);
+      if (threadIdx.x == blockDim.x - 1U) {
+        s_prev_bit = x;
+      }
+    }
+
+    uint32_t r_cur = __brev(cur);
+    uint32_t r_not_m = __brev(~m);
+    uint32_t r_m_hits = r_cur & ~r_not_m;
+    uint32_t r_pending = r_cur & r_not_m;
+    uint32_t r_sum = r_pending + r_not_m;
+    bool c_out = (r_sum < r_pending);
+
+    uint32_t g_mask = __ballot_sync(0xFFFFFFFFU, c_out);
+    uint32_t p_mask = __ballot_sync(0xFFFFFFFFU, r_not_m == 0xFFFFFFFFU);
+    if (threadIdx.x == 0U) {
+      s_st_warp_g = 0U;
+      s_st_warp_p = 0U;
+    }
+    __syncthreads();
+    if (lane_id == 0U) {
+      uint32_t warp_g = (uint32_t)((((unsigned long long)g_mask << 1) +
+                                    (unsigned long long)p_mask) >> 32);
+      if (warp_g) {
+        atomicOr(&s_st_warp_g, 1U << warp_id);
+      }
+      if (p_mask == 0xFFFFFFFFU) {
+        atomicOr(&s_st_warp_p, 1U << warp_id);
+      }
+    }
+    __syncthreads();
+    uint32_t blk_seed = (s_st_warp_g << 1) | s_prev_carry;
+    uint32_t blk_c = ((blk_seed + s_st_warp_p) ^ s_st_warp_p) | blk_seed;
+    uint32_t warp_c_in = (blk_c >> warp_id) & 1U;
+    uint32_t seed = (g_mask << 1) | warp_c_in;
+    uint32_t warp_c = ((seed + p_mask) ^ p_mask) | seed;
+    bool c_in = (warp_c >> lane_id) & 1U;
+    r_sum += c_in;
+    bool c_out_final = c_out || (c_in && (r_sum == 0U));
+    if (threadIdx.x == blockDim.x - 1U) {
+      s_next_carry = c_out_final ? 1U : 0U;
+    }
+    if (valid) {
+      result_stream[idx] = __brev(r_m_hits | ((r_sum ^ r_not_m) & ~r_not_m));
+    }
+    __syncthreads();
+    if (threadIdx.x == 0U) {
+      s_prev_carry = s_next_carry;
+    }
+    __syncthreads();
+  }
+}
 
 static __device__ __forceinline__ uint32_t bs_match_star(
     uint32_t op1, uint32_t op2, uint32_t *carry_ptr, uint32_t step) {

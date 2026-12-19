@@ -34,12 +34,17 @@ class BsStreamStore(BsInst):
         elif self.use_or:
             if self.chunk_guard and self.stream_index == "idx":
                 code = f"{indent}if (idx >= _chunk_start && (idx < _chunk_end || (idx == n_unit_basic && _chunk_end == n_unit_basic))) {{ {ret}[{self.stream_index}] |= {operand1}; }}"
+            elif self.stream_index == "idx" and ret != "bs_result_stream":
+                # Intermediate tmp_streams slices are n_unit_basic words wide; guard against clobbering the next slice's word 0.
+                code = f"{indent}if (idx < n_unit_basic) {{ {ret}[{self.stream_index}] |= {operand1}; }}"
             else:
                 code = f"{indent}{ret}[{self.stream_index}] |= {operand1};"
         else:
             if self.stream_index == "idx":
                 # Allow the final chunk to write the extra EOF word at idx == n_unit_basic.
                 chunk_cond = " && idx >= _chunk_start && (idx < _chunk_end || (idx == n_unit_basic && _chunk_end == n_unit_basic))" if self.chunk_guard else ""
+                if ret != "bs_result_stream":
+                    chunk_cond = f" && idx < n_unit_basic{chunk_cond}"
                 if self.warp_halo:
                     code = f"{indent}if ((idx == 0U || (threadIdx.x & 31U) > 0U){chunk_cond}) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
                 else:

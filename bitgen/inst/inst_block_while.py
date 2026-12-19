@@ -184,6 +184,8 @@ class BsWhile(BsInst):
         op2_stream_id = cast(int, self.get_var_by_name(op2_name + "_stream", var_name_map))
         ret_stream_id = self.get_var_by_name(ret_name + "_stream", var_name_map)
         inst_scanthru_stream = BsScanThruStream(
-            (op1_stream_id, op2_stream_id), cast(int, ret_stream_id)
+            (op1_stream_id, op2_stream_id),
+            cast(int, ret_stream_id),
+            advance_first=inst_scanthru.advance_first,
         )
         return inst_scanthru_stream.lower_to_cuda(var_name_map, indent)

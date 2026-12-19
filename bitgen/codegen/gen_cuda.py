@@ -296,7 +296,9 @@ class CudaGenerator(Generator):
         assert isinstance(op2_stream_id, int)
         assert isinstance(ret_stream_id, int)
         inst_scanthru_stream = BsScanThruStream(
-            (op1_stream_id, op2_stream_id), ret_stream_id
+            (op1_stream_id, op2_stream_id),
+            ret_stream_id,
+            advance_first=inst_scanthru.advance_first,
         )
         self.low_insts(
             [inst_scanthru_stream], var_name_map, var_define_map, indent, file_handler
