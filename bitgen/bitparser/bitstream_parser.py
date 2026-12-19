@@ -574,6 +574,48 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
             return args[0]
         return (operation, args)
 
+    def _emit_cmp_op(self, tree: lark.Tree[object], ret: int) -> list[BsInst]:
+        lhs, op_tok, rhs = tree.children
+        assert isinstance(lhs, int) and isinstance(rhs, int)
+        op_str = str(op_tok)
+        basis7_var = self._parser.add_var("basis7")
+        i8_val: int | None = None
+        if lhs == basis7_var and rhs in self._i8_repeats:
+            i8_val = self._i8_repeats[rhs]
+        elif rhs == basis7_var and lhs in self._i8_repeats:
+            i8_val = self._i8_repeats[lhs]
+        if i8_val is not None:
+            insts: list[BsInst] = []
+            terms: list[int] = []
+            for i in range(8):
+                b_var = self._parser.add_var(f"basis{i}")
+                if (i8_val >> (7 - i)) & 1:
+                    terms.append(b_var)
+                else:
+                    not_tmp = self._new_tmp("i8_not")
+                    insts.append(BsNot((b_var,), not_tmp))
+                    terms.append(not_tmp)
+            acc = terms[0]
+            for idx_t, t in enumerate(terms[1:]):
+                is_last = idx_t == len(terms) - 2
+                out_var = ret if (is_last and op_str == "==") else self._new_tmp("i8_and")
+                insts.append(BsAnd((acc, t), out_var))
+                acc = out_var
+            if op_str == "!=":
+                insts.append(BsNot((acc,), ret))
+            elif op_str != "==":
+                raise AssertionError(f"Unsupported cmp_op: {op_str}")
+            return insts
+        if op_str == "==":
+            xor_tmp = self._new_tmp("cmp_xor")
+            return [
+                BsXor((lhs, rhs), xor_tmp),
+                BsNot((xor_tmp,), ret),
+            ]
+        if op_str == "!=":
+            return [BsXor((lhs, rhs), ret)]
+        raise AssertionError(f"Unsupported cmp_op: {op_str}")
+
     def _emit_binary_chain(
         self, op_type: BsInstType, lhs: object, rhs: object, ret: int
     ) -> list[BsInst]:
@@ -582,12 +624,20 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
             tmp = self._new_tmp("bin")
             insts.extend(self._emit_binary_chain(lhs[0], lhs[1], lhs[2], tmp))
             lhs_id = tmp
+        elif isinstance(lhs, lark.Tree) and getattr(lhs, "data", None) == "cmp_op":
+            tmp = self._new_tmp("cmp")
+            insts.extend(self._emit_cmp_op(lhs, tmp))
+            lhs_id = tmp
         else:
             assert isinstance(lhs, int)
             lhs_id = lhs
         if isinstance(rhs, tuple):
             tmp = self._new_tmp("bin")
             insts.extend(self._emit_binary_chain(rhs[0], rhs[1], rhs[2], tmp))
+            rhs_id = tmp
+        elif isinstance(rhs, lark.Tree) and getattr(rhs, "data", None) == "cmp_op":
+            tmp = self._new_tmp("cmp")
+            insts.extend(self._emit_cmp_op(rhs, tmp))
             rhs_id = tmp
         else:
             assert isinstance(rhs, int)
@@ -672,46 +722,8 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
                     assert isinstance(call_args, tuple) and len(call_args) == 1
                     raw_arg = call_args[0]
                     if isinstance(raw_arg, lark.Tree) and raw_arg.data == "cmp_op":
-                        lhs, op_tok, rhs = raw_arg.children
-                        assert isinstance(lhs, int) and isinstance(rhs, int)
-                        op_str = str(op_tok)
-                        basis7_var = self._parser.add_var("basis7")
-                        i8_val: int | None = None
-                        if lhs == basis7_var and rhs in self._i8_repeats:
-                            i8_val = self._i8_repeats[rhs]
-                        elif rhs == basis7_var and lhs in self._i8_repeats:
-                            i8_val = self._i8_repeats[lhs]
-                        if i8_val is not None:
-                            insts: list[BsInst] = []
-                            terms: list[int] = []
-                            for i in range(8):
-                                b_var = self._parser.add_var(f"basis{i}")
-                                if (i8_val >> (7 - i)) & 1:
-                                    terms.append(b_var)
-                                else:
-                                    not_tmp = self._new_tmp("i8_not")
-                                    insts.append(BsNot((b_var,), not_tmp))
-                                    terms.append(not_tmp)
-                            acc = terms[0]
-                            for idx_t, t in enumerate(terms[1:]):
-                                is_last = idx_t == len(terms) - 2
-                                out_var = ret if (is_last and op_str == "==") else self._new_tmp("i8_and")
-                                insts.append(BsAnd((acc, t), out_var))
-                                acc = out_var
-                            if op_str == "!=":
-                                insts.append(BsNot((acc,), ret))
-                            elif op_str != "==":
-                                raise AssertionError(f"Unsupported cmp_op in InFile: {op_str}")
-                            return insts
-                        if op_str == "==":
-                            xor_tmp = self._new_tmp("cmp_xor")
-                            return [
-                                BsXor((lhs, rhs), xor_tmp),
-                                BsNot((xor_tmp,), ret),
-                            ]
-                        if op_str == "!=":
-                            return BsXor((lhs, rhs), ret)
-                        raise AssertionError(f"Unsupported cmp_op in InFile: {op_str}")
+                        cmp_insts = self._emit_cmp_op(raw_arg, ret)
+                        return cmp_insts[0] if len(cmp_insts) == 1 else cmp_insts
                     arg = (
                         self._parser.add_var(raw_arg)
                         if isinstance(raw_arg, str)
