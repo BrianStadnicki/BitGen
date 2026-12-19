@@ -1,5 +1,6 @@
 from .free_intermediate_tensor import free_intermediate_tensor_pass
 from .cc_advance import cc_advance_pass
+from .flatten_advance import flatten_advance_pass
 from .short_circuit import short_circuit_pass
 from .print_computation_graph import print_computation_graph_pass
 from .remove_alias import remove_alias_pass
@@ -11,6 +12,7 @@ from .pass_manager import PassManager
 __all__ = [
     "PassManager",
     "cc_advance_pass",
+    "flatten_advance_pass",
     "free_intermediate_tensor_pass",
     "graph_break_pass",
     "inst_stats_pass",

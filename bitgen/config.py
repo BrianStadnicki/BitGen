@@ -39,6 +39,8 @@ class Config(TypedDict):
     backend: str
     pass_zbs_skipping: zbs_config
     funnelshift_r: bool
+    flatten_right_advance: bool
+    flatten_right_advance_early_exit: bool
     matchstar: bool
     
 
@@ -101,6 +103,8 @@ GLOBAL_CONFIG: Config = {
     "parallel_compile_cuda_lto": 0,
     "pass_zbs_skipping": "default",
     "funnelshift_r": False,
+    "flatten_right_advance": False,
+    "flatten_right_advance_early_exit": False,
     "backend": "cuda",
     "matchstar": False,
 

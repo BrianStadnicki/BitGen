@@ -8,6 +8,7 @@ from .inst import BsInst, VarNameMap
 from .passes import (
     PassManager,
     cc_advance_pass,
+    flatten_advance_pass,
     graph_break_pass,
     inst_stats_pass,
     print_computation_graph_pass,
@@ -228,6 +229,12 @@ def run_passes(insts: list[BsInst], var_name_map: VarNameMap) -> list[BsInst]:
     pm.add_pass(
         remove_alias_pass(),
         enabled=True,
+    )
+    pm.add_pass(
+        flatten_advance_pass(
+            early_exit=bool(cfg.GLOBAL_CONFIG["flatten_right_advance_early_exit"])
+        ),
+        enabled=bool(cfg.GLOBAL_CONFIG["flatten_right_advance"]),
     )
     pm.add_pass(
         print_computation_graph_pass(save_path="computation_graph_1.pdf"),

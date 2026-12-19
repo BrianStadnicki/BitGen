@@ -14,6 +14,7 @@ class BsAdvance(BsInst):
         self.dymatic_offset: str | None = None
         self.ret = ret
         self.shared_adv_mem_offset: str = "0"
+        self.prev_var: int | None = None
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         ret = self.get_var_name(var_map, self.ret)
@@ -52,6 +53,9 @@ class BsAdvance(BsInst):
             operand2 = self.operand2
         if self.operation == "BSAdvanceLeftStream":
             code = f"{indent}{self.ret_type}{ret} = BSAdvanceLeftStream(tmp_streams, idx, n_unit_basic, {operand2});"
+        elif self.operation == "BSAdvanceRightShiftLocal" and self.prev_var is not None:
+            prev_name = self.get_var_name_cuda(var_map, self.prev_var)
+            code = f"{indent}{self.ret_type}{ret} = bs_shift_r_k({operand1}, {prev_name}, {operand2});"
         else:
             code = f"{indent}{self.ret_type}{ret} = {self.operation}({operand1}, {operand2}, advance_memory + {self.shared_adv_mem_offset});"
         if self.comment != "":

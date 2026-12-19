@@ -60,13 +60,8 @@ class CudaGenerator(Generator):
         # else:
         for inst in insts:
             if inst.type == BsInstType.ADVANCE:
-                # if "Right" in inst.operation:
-                #     if inst.dymatic_offset:
-                #         max_advance_offset += 1
-                #     else:
-                #         max_advance_offset = max(max_advance_offset, inst.operand2)
-                # elif "Left" in inst.operation:
-                #     max_advance_offset += 1
+                if inst.operation == "BSAdvanceRightShiftLocal":
+                    continue
                 max_advance_offset += 1
         return max_advance_offset
 

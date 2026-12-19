@@ -332,6 +332,30 @@ static __device__ __forceinline__ uint32_t BSAdvanceRightFunctionSync_fs(
   return result;
 }
 
+static __device__ __forceinline__ uint32_t bs_prev_word(
+    uint32_t val, const uint32_t *stream, uint32_t idx, uint32_t n_unit_basic) {
+  uint32_t prev = __shfl_up_sync(0xFFFFFFFFU, val, 1);
+  if ((threadIdx.x & 31U) == 0U) {
+    prev = (idx > 0U && (idx - 1U) < n_unit_basic) ? stream[idx - 1U] : 0U;
+  }
+  return prev;
+}
+
+static __device__ __forceinline__ uint32_t bs_shift_r_k(
+    uint32_t val, uint32_t prev, uint32_t k) {
+  return __funnelshift_r(val, prev, k);
+}
+
+static __device__ __forceinline__ uint32_t bs_shift_r_mask(
+    uint32_t val, uint32_t idx, uint32_t n_unit_basic, uint32_t k) {
+  // When right-shift distributes through bitwise NOT, clear padded MSB bits at
+  // idx == 0. For idx >= n_unit_basic, basis words are already 0U (0x00 bytes),
+  // matching the baseline's evaluation of ~mBarrier_0 on zero-padded words.
+  (void)n_unit_basic;
+  uint32_t mask = (idx == 0U ? (0xFFFFFFFFU >> k) : 0xFFFFFFFFU);
+  return val & mask;
+}
+
 static __device__ __noinline__ uint32_t bs_scan_to(
     uint32_t cur, uint32_t m, uint32_t *advance_memory) {
   uint32_t not_m = ~m;

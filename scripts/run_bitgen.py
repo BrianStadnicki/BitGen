@@ -618,6 +618,20 @@ def main() -> None:
     )
 
     args_parser.add_argument(
+        "--flatten-right-advance",
+        default=False,
+        action='store_true',
+        help="Flatten fixed-length BSAdvanceRightFunctionSync chains using __shfl_up_sync and __funnelshift_r"
+    )
+
+    args_parser.add_argument(
+        "--flatten-right-advance-early-exit",
+        default=False,
+        action='store_true',
+        help="Emit per-warp early exit inside folded right-advance AND-chains"
+    )
+
+    args_parser.add_argument(
         "--matchstar",
         default=False,
         action='store_true',
@@ -690,6 +704,8 @@ def main() -> None:
     cfg.GLOBAL_CONFIG["parallel_compile_cuda_lto"] = args.parallel_compile_cuda_lto
     cfg.GLOBAL_CONFIG["pass_zbs_skipping"] = args.pass_zbs_skipping
     cfg.GLOBAL_CONFIG["funnelshift_r"] = args.funnelshift_r
+    cfg.GLOBAL_CONFIG["flatten_right_advance"] = args.flatten_right_advance
+    cfg.GLOBAL_CONFIG["flatten_right_advance_early_exit"] = args.flatten_right_advance_early_exit
     cfg.GLOBAL_CONFIG["matchstar"] = args.matchstar
 
     cfg.GLOBAL_CONFIG["backend"] = args.backend
