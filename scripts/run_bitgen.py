@@ -165,6 +165,16 @@ def balance_regex_groups(regex_list: list[str], regex_group_number: int) -> list
         regex_group_list = [[] for _ in range(regex_group_number)]
         for rx, label in zip(regex_list, labels):
             regex_group_list[int(label)].append(rx)
+    elif cfg.GLOBAL_CONFIG["balance_regex_groups"] == "lpt":
+        # Longest Processing Time first packs heavy regexes before filling gaps with short ones.
+        regex_list.sort(key=regex_custom_length, reverse=True)
+        regex_group_list = [[] for _ in range(regex_group_number)]
+        group_lengths = [0] * regex_group_number
+        for regex in regex_list:
+            length = regex_custom_length(regex)
+            min_index = group_lengths.index(min(group_lengths))
+            regex_group_list[min_index].append(regex)
+            group_lengths[min_index] += length
     else:
         regex_list.sort(key=regex_custom_length)
         regex_group_list = [[] for _ in range(regex_group_number)]
@@ -446,7 +456,25 @@ def main() -> None:
         "--balance_regex_groups",
         default="",
         type=str,
-        help="Balance regex groups based on the length",
+        help="Balance regex groups: '' (ascending length), 'lpt' (descending length), or 'k-means'",
+    )
+    args_parser.add_argument(
+        "--sort-groups-by-cost",
+        action="store_true",
+        default=False,
+        help="Order KernelGenerated blockIdx.x dispatch heaviest-first using static IR cost",
+    )
+    args_parser.add_argument(
+        "--input-chunks",
+        default=1,
+        type=int,
+        help="Split input uniformly into K chunks per regex group along blockIdx.z",
+    )
+    args_parser.add_argument(
+        "--input-chunk-halo",
+        default=0,
+        type=int,
+        help="Lookback halo in 32-bit words (32 chars/word) before each chunk start when --input-chunks > 1",
     )
 
     # Input config
@@ -692,6 +720,9 @@ def main() -> None:
     cfg.GLOBAL_CONFIG["regex_group_number"] = args.regex_group_number
     cfg.GLOBAL_CONFIG["regex_group_serial"] = args.regex_group_serial
     cfg.GLOBAL_CONFIG["balance_regex_groups"] = args.balance_regex_groups
+    cfg.GLOBAL_CONFIG["sort_groups_by_cost"] = args.sort_groups_by_cost
+    cfg.GLOBAL_CONFIG["input_chunks"] = max(1, int(args.input_chunks))
+    cfg.GLOBAL_CONFIG["input_chunk_halo"] = max(0, int(args.input_chunk_halo))
 
     # Input config
     cfg.GLOBAL_CONFIG["input_size"] = args.input_size

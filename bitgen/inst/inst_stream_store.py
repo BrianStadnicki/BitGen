@@ -12,6 +12,8 @@ class BsStreamStore(BsInst):
         self.use_or: bool = False
         self.use_atomic_or: bool = False
         self.warp_halo: bool = False
+        self.chunk_guard: bool = False
+        self.chunk_guard: bool = False
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         code = f"{indent}{self.operation}"
@@ -30,13 +32,17 @@ class BsStreamStore(BsInst):
         if self.use_atomic_or:
             code = f"{indent}atomicOr(&{ret}[{self.stream_index}], {operand1});"
         elif self.use_or:
-            code = f"{indent}{ret}[{self.stream_index}] |= {operand1};"
+            if self.chunk_guard and self.stream_index == "idx":
+                code = f"{indent}if (idx >= _chunk_start && idx < _chunk_end) {{ {ret}[{self.stream_index}] |= {operand1}; }}"
+            else:
+                code = f"{indent}{ret}[{self.stream_index}] |= {operand1};"
         else:
             if self.stream_index == "idx":
+                chunk_cond = " && idx >= _chunk_start && idx < _chunk_end" if self.chunk_guard else ""
                 if self.warp_halo:
-                    code = f"{indent}if (idx == 0U || (threadIdx.x & 31U) > 0U) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
+                    code = f"{indent}if ((idx == 0U || (threadIdx.x & 31U) > 0U){chunk_cond}) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
                 else:
-                    code = f"{indent}if (threadIdx.x >= _store_offset) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
+                    code = f"{indent}if (threadIdx.x >= _store_offset{chunk_cond}) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
             else:
                 code = f"{indent}{self.ret_type}{ret}[{self.stream_index}] = {operand1};"
         if self.comment != "":

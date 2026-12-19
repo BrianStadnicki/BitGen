@@ -60,6 +60,28 @@ class CudaGenerator(Generator):
                 max_advance_offset += 1
         return max_advance_offset
 
+    def estimate_group_cost(self, insts: list[BsInst], uses_warp_halo: bool) -> float:
+        cost = 0.0
+        for inst in insts:
+            if isinstance(inst, BsIf):
+                cost += self.estimate_group_cost(inst.body_1.body, uses_warp_halo)
+                if getattr(inst, "body_2", None) is not None and inst.body_2 is not None:
+                    cost += self.estimate_group_cost(inst.body_2.body, uses_warp_halo)
+            elif inst.type == BsInstType.STREAMLOAD:
+                cost += 3.0
+            elif inst.type == BsInstType.ADVANCE:
+                cost += 2.0 if uses_warp_halo else 4.0
+            elif inst.type == BsInstType.MATCHSTAR:
+                cost += 8.0
+            elif inst.type == BsInstType.STREAMSTORE:
+                cost += 2.0
+            else:
+                cost += 1.0
+        if not uses_warp_halo:
+            # Dynamic advance loops pay extra shared-memory and __syncthreads() overhead.
+            cost *= 1.25
+        return cost
+
     def _is_warp_halo_eligible(self, insts: list[BsInst]) -> bool:
         """Return True if a fused-loop kernel can use barrier-free overlapping warps.
 
@@ -292,13 +314,19 @@ class CudaGenerator(Generator):
         )
         self._active_warp_halo = warp_halo_eligible
 
+        use_chunking = int(cfg.GLOBAL_CONFIG["input_chunks"]) > 1
         if graph_break_type == -1 and warp_halo_eligible:
             if insts and isinstance(insts[-1], BsIf):
                 for sub in insts[-1].body_1.body:
                     if sub.type == BsInstType.STREAMSTORE:
                         sub.warp_halo = True  # type: ignore[attr-defined]
+                        if use_chunking:
+                            sub.chunk_guard = True  # type: ignore[attr-defined]
             use_prefetch = bool(cfg.GLOBAL_CONFIG["prefetch_basis"])
             self._active_prefetch_basis = use_prefetch
+            init_idx_var = "_init_idx" if use_chunking else "_lane_off"
+            bound_var = "_chunk_end" if use_chunking else "n_unit_basic"
+            base_init = "_scan_start" if use_chunking else "0U"
             pf_decls: list[str] = []
             pf_step_line: list[str] = []
             if use_prefetch:
@@ -310,17 +338,23 @@ class CudaGenerator(Generator):
                     ):
                         ret_name = inst.get_var_name_cuda(var_name_map, inst.ret)
                         op1_name = inst.get_var_name_cuda(var_name_map, inst.operand1)
-                        init_expr = inst.stream_index.replace("idx", "_lane_off", 1)
+                        init_expr = inst.stream_index.replace("idx", init_idx_var, 1)
                         pf_decls.append(
-                            f"{indent}uint32_t _pf_{ret_name} = (_lane_off < n_unit_basic) ? {op1_name}[{init_expr}] : 0U;"
+                            f"{indent}uint32_t _pf_{ret_name} = ({init_idx_var} < {bound_var}) ? {op1_name}[{init_expr}] : 0U;"
                         )
+            init_idx_decl = (
+                [f"{indent}uint32_t _init_idx = _scan_start + _lane_off;"]
+                if use_chunking
+                else []
+            )
             # Keep warps adjacent at _base so they share L1/L2 cache lines.
             input_loop_start = [
                 f"{indent}__shared__ uint32_t zero_flag;",
                 f"{indent}uint32_t _step = (blockDim.x >> 5) * 31U;",
                 f"{indent}uint32_t _lane_off = (threadIdx.x >> 5) * 31U + (threadIdx.x & 31U);",
+                *init_idx_decl,
                 *pf_decls,
-                f"{indent}for (uint32_t _base = 0U; _base < n_unit_basic; _base += _step) {{",
+                f"{indent}for (uint32_t _base = {base_init}; _base < {bound_var}; _base += _step) {{",
                 f"{indent2}uint32_t idx = _base + _lane_off;",
                 *pf_step_line,
             ]
@@ -329,10 +363,13 @@ class CudaGenerator(Generator):
             ]
         elif graph_break_type == -1:
             # Fuse all.
-            if max_advance_num == 0 and insts and isinstance(insts[-1], BsIf):
+            if insts and isinstance(insts[-1], BsIf):
                 for sub in insts[-1].body_1.body:
                     if sub.type == BsInstType.STREAMSTORE:
-                        sub.use_or = True
+                        if max_advance_num == 0:
+                            sub.use_or = True
+                        if use_chunking:
+                            sub.chunk_guard = True  # type: ignore[attr-defined]
             ms_insts = [inst for inst in insts if inst.type == BsInstType.MATCHSTAR]
             for carry_idx, ms_inst in enumerate(ms_insts):
                 ms_inst.carry_id = carry_idx
@@ -349,6 +386,8 @@ class CudaGenerator(Generator):
                 f"{indent}uint32_t _ms_step = (blockDim.x > max(2u, ({max_advance_num} + 32) / 32 + 1) ? blockDim.x - max(2u, ({max_advance_num} + 32) / 32 + 1) : 1);",
                 *ms_carry_decl,
             ]
+            dyn_idx_init = "_scan_start + threadIdx.x" if use_chunking else "threadIdx.x"
+            dyn_bound = "_chunk_end" if use_chunking else "n_unit_basic"
             if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
                 input_loop_start = [
                     *step_setup,
@@ -356,7 +395,7 @@ class CudaGenerator(Generator):
                     f"{indent}__shared__ uint32_t zero_flag;",
                     f"{indent}uint32_t iter_number = 0;",
                     f"{indent}uint32_t loop_counter = 0;",
-                    f"{indent}for (uint32_t idx = threadIdx.x, _store_offset = 0U; idx < n_unit_basic + threadIdx.x; _store_offset = (blockDim.x > ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) ? ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) : (blockDim.x > 8u ? blockDim.x - 8u : 1u)), idx = idx + (blockDim.x - _store_offset)) {{",
+                    f"{indent}for (uint32_t idx = {dyn_idx_init}, _store_offset = 0U; idx < {dyn_bound} + threadIdx.x; _store_offset = (blockDim.x > ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) ? ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) : (blockDim.x > 8u ? blockDim.x - 8u : 1u)), idx = idx + (blockDim.x - _store_offset)) {{",
                     f"{indent2}__syncthreads();",
                     f"{indent2}if (threadIdx.x == 0) {{ dynamic_adv_offset = 0; }}",
                 ]
@@ -377,7 +416,7 @@ class CudaGenerator(Generator):
                     f"{indent}__shared__ uint32_t dynamic_adv_offset;",
                     f"{indent}__shared__ uint32_t zero_flag;",
                     f"{indent}uint32_t loop_counter = 0;",
-                    f"{indent}for (uint32_t idx = threadIdx.x, _store_offset = 0U; idx < n_unit_basic + threadIdx.x; _store_offset = (blockDim.x > ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) ? ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) : (blockDim.x > 8u ? blockDim.x - 8u : 1u)), idx = idx + (blockDim.x - _store_offset)) {{",
+                    f"{indent}for (uint32_t idx = {dyn_idx_init}, _store_offset = 0U; idx < {dyn_bound} + threadIdx.x; _store_offset = (blockDim.x > ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) ? ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) : (blockDim.x > 8u ? blockDim.x - 8u : 1u)), idx = idx + (blockDim.x - _store_offset)) {{",
                     f"{indent2}__syncthreads();",
                     f"{indent2}if (threadIdx.x == 0) {{ dynamic_adv_offset = 0; }}",
                 ]
@@ -542,15 +581,17 @@ class CudaGenerator(Generator):
             if var_result_stream is not None:
                 var_define_map[var_result_stream] = 1
 
+            use_chunking = int(cfg.GLOBAL_CONFIG["input_chunks"]) > 1
+            chunk_sig = ", uint32_t _chunk_start, uint32_t _chunk_end, uint32_t _scan_start" if use_chunking else ""
             if  cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
                 string_kernel_start = [
                     f"// Regex: {(regex_str)}",
-                    f'extern "C" __noinline__ __device__ void regex_{insts_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry, uint32_t* dyn_stats) {{',
+                    f'extern "C" __noinline__ __device__ void regex_{insts_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry, uint32_t* dyn_stats{chunk_sig}) {{',
                 ]
             else:
                 string_kernel_start = [
                     f"// Regex: {(regex_str)}",
-                    f'extern "C" __noinline__ __device__ void regex_{insts_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry) {{',
+                    f'extern "C" __noinline__ __device__ void regex_{insts_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry{chunk_sig}) {{',
                 ]
 
             self.add_lines(kernel_regex_file_handler, string_kernel_start)
@@ -592,10 +633,13 @@ class CudaGenerator(Generator):
             self.tmp_streams_num = 1
         self.lower_regex_function()
 
-        # In cuda backend, one block process 1 regex and 1 input stream
+        # In cuda backend, one block process 1 regex and 1 input stream (or chunk along blockIdx.z)
         regex_num = len(self.insts_list)
         input_num = cfg.GLOBAL_CONFIG["multi_input"]
-        cfg.GLOBAL_CONFIG["grid_size"] = (regex_num, input_num, 1)
+        input_chunks = max(1, int(cfg.GLOBAL_CONFIG["input_chunks"]))
+        use_chunking = input_chunks > 1
+        chunk_halo = max(1, int(cfg.GLOBAL_CONFIG["input_chunk_halo"])) if use_chunking else 0
+        cfg.GLOBAL_CONFIG["grid_size"] = (regex_num, input_num, input_chunks)
         if cfg.GLOBAL_CONFIG["pass_inst_stats"]:
             global_timer.inst_result["regex_group_num"] = (
                 global_timer.inst_result.get("regex_group_num", 0) + regex_num
@@ -605,6 +649,7 @@ class CudaGenerator(Generator):
         if max_advance_offset_all < 1:
             raise NotImplementedError("max_advance_offset_all < 1")
 
+        chunk_sig = ", uint32_t _chunk_start, uint32_t _chunk_end, uint32_t _scan_start" if use_chunking else ""
         if self.parallel_compile:
             kernel_link_code = [
                 f"typedef unsigned int uint32_t;",
@@ -612,11 +657,11 @@ class CudaGenerator(Generator):
             for regex_id in range(regex_num):
                 if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
                     kernel_link_code.append(
-                        f'extern "C" __device__ void regex_{regex_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry, uint32_t* dyn_stats);'
+                        f'extern "C" __device__ void regex_{regex_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry, uint32_t* dyn_stats{chunk_sig});'
                     )
                 else:
                     kernel_link_code.append(
-                        f'extern "C" __device__ void regex_{regex_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry);'
+                        f'extern "C" __device__ void regex_{regex_id}(uint32_t* basic_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* advance_memory, uint32_t* tmp_streams, uint32_t* ms_carry{chunk_sig});'
                     )
 
             assert self.kernel_file_handler != None
@@ -631,31 +676,76 @@ class CudaGenerator(Generator):
             else 0
         )
         adv_mem_words = block_size * (max_advance_offset_all + 1) + extra_shfl_carry
+
+        group_costs: list[tuple[int, float, bool]] = []
+        for regex_id, insts in enumerate(self.insts_list):
+            uses_wh = bool(
+                cfg.GLOBAL_CONFIG["warp_halo_advance"]
+                and self._is_warp_halo_eligible(insts)
+            )
+            group_costs.append((regex_id, self.estimate_group_cost(insts, uses_wh), uses_wh))
+        sort_by_cost = bool(cfg.GLOBAL_CONFIG["sort_groups_by_cost"])
+        if sort_by_cost and regex_num > 1:
+            dispatch_order = sorted(group_costs, key=lambda t: t[1], reverse=True)
+            costs_only = sorted(t[1] for t in group_costs)
+            avg_cost = sum(costs_only) / len(costs_only)
+            n_wh = sum(1 for _, _, wh in group_costs if wh)
+            top5 = ", ".join(
+                f"g{rid}={c:.0f}({'wh' if wh else 'dyn'})" for rid, c, wh in dispatch_order[:5]
+            )
+            print(
+                f"[group-cost] groups={regex_num} (warp_halo={n_wh}, dyn={regex_num - n_wh}) "
+                f"min={costs_only[0]:.0f} med={costs_only[len(costs_only) // 2]:.0f} "
+                f"max={costs_only[-1]:.0f} max/avg={costs_only[-1] / max(avg_cost, 1e-6):.2f} top5=[{top5}]"
+            )
+        else:
+            dispatch_order = group_costs
+
+        result_block_off = "" if sort_by_cost else " + blockIdx.x * (n_unit_basic + 1)"
+        dyn_block_off = "" if sort_by_cost else " + blockIdx.x * n_unit_basic"
         string_kernel_start = [
             """extern "C" __global__ void KernelGenerated(uint32_t* input_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* tmp_streams, uint32_t* dyn_stats) {""" if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"] else """extern "C" __global__ void KernelGenerated(uint32_t* input_stream, uint32_t n_unit_basic, uint32_t n_char, uint32_t* bs_result_stream, uint32_t* tmp_streams) {""",
             f"    __shared__ uint32_t advance_memory[{adv_mem_words}];", # 0 preserve for sync advance.
             f"    __shared__ uint32_t ms_carry[{max_num_ms}];",
-            # f"    uint32_t thread_id = blockIdx.x * blockDim.x + threadIdx.x;",
-            # f"    uint32_t thread_id_in_block = threadIdx.x;",
             f"    input_stream = input_stream + 8 * n_unit_basic * blockIdx.y;",
             f"    tmp_streams = tmp_streams + blockIdx.y * {self.tmp_streams_num} * n_unit_basic;",
-            f"    bs_result_stream = bs_result_stream + blockIdx.y * {regex_num} * (n_unit_basic + 1) + blockIdx.x * (n_unit_basic + 1);",
+            f"    bs_result_stream = bs_result_stream + blockIdx.y * {regex_num} * (n_unit_basic + 1){result_block_off};",
             "",
         ]
         if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]:
             string_kernel_start.append(
-                f"    dyn_stats = dyn_stats + blockIdx.y * {regex_num} * n_unit_basic + blockIdx.x * n_unit_basic;"
+                f"    dyn_stats = dyn_stats + blockIdx.y * {regex_num} * n_unit_basic{dyn_block_off};"
             )
+        if use_chunking:
+            # Enforce at least 1 word of lookback for chunk_start > 0 so warp_halo lane 0 never drops chunk_start.
+            string_kernel_start.extend([
+                "    uint32_t _chunk_words = (n_unit_basic + gridDim.z - 1U) / gridDim.z;",
+                "    uint32_t _chunk_start = blockIdx.z * _chunk_words;",
+                "    uint32_t _chunk_end = (_chunk_start + _chunk_words < n_unit_basic) ? (_chunk_start + _chunk_words) : n_unit_basic;",
+                f"    uint32_t _scan_start = (_chunk_start > {chunk_halo}U) ? (_chunk_start - {chunk_halo}U) : 0U;",
+                "    if (_chunk_start >= n_unit_basic) return;",
+            ])
         
         assert self.kernel_file_handler != None
         self.add_lines(self.kernel_file_handler, string_kernel_start)
 
-        for regex_id in range(regex_num):
-            string_if = "if" if regex_id == 0 else "else if"
+        chunk_args = ", _chunk_start, _chunk_end, _scan_start" if use_chunking else ""
+        for dispatch_slot, (regex_id, est_cost, _) in enumerate(dispatch_order):
+            string_if = "if" if dispatch_slot == 0 else "else if"
+            if sort_by_cost:
+                res_arg = f"bs_result_stream + {regex_id} * (n_unit_basic + 1)"
+                dyn_arg = f"dyn_stats + {regex_id} * n_unit_basic"
+            else:
+                res_arg = "bs_result_stream"
+                dyn_arg = "dyn_stats"
+            call_line = (
+                f"    regex_{regex_id}(input_stream, n_unit_basic, n_char, {res_arg}, advance_memory, tmp_streams, ms_carry, {dyn_arg}{chunk_args});"
+                if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"]
+                else f"    regex_{regex_id}(input_stream, n_unit_basic, n_char, {res_arg}, advance_memory, tmp_streams, ms_carry{chunk_args});"
+            )
             string_invoke_function = [
-                f"{string_if} (blockIdx.x == {regex_id}) {{    // regex_{regex_id}",
-                f"    regex_{regex_id}(input_stream, n_unit_basic, n_char, bs_result_stream, advance_memory, tmp_streams, ms_carry, dyn_stats);" if cfg.GLOBAL_CONFIG["pass_inst_stats_dyn"] else f"    regex_{regex_id}(input_stream, n_unit_basic, n_char, bs_result_stream, advance_memory, tmp_streams, ms_carry);",
-                # "if(threadIdx.x == 0) { printf(\"regex_id: %d end\\n\", blockIdx.x); }",
+                f"{string_if} (blockIdx.x == {dispatch_slot}) {{    // regex_{regex_id} (est_cost={est_cost:.0f})",
+                call_line,
                 f"    return;",
                 "}",
             ]

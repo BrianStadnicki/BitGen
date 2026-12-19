@@ -46,6 +46,10 @@ class Config(TypedDict):
     matchstar: bool
     
 
+    sort_groups_by_cost: bool
+    input_chunks: int
+    input_chunk_halo: int
+
     # Backend config: CUDA
     block_size: tuple[int, int, int]
     cuda_register_num: int
@@ -111,6 +115,10 @@ GLOBAL_CONFIG: Config = {
     "prefetch_basis": False,
     "backend": "cuda",
     "matchstar": False,
+
+    "sort_groups_by_cost": False,
+    "input_chunks": 1,
+    "input_chunk_halo": 0,
 
     # Backend config: CUDA
     "block_size": (0, 0, 0),
