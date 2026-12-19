@@ -11,6 +11,7 @@ from ..inst import (
     BsScanThru,
     BsScanThruStream,
     BsStreamDefine,
+    BsStreamLoad,
     BsWhile,
     VarDefineMap,
     VarKey,
@@ -92,7 +93,7 @@ class CudaGenerator(Generator):
                 continue
             if inst.type == BsInstType.STR:
                 s = getattr(inst, "str", "")
-                if "advance_memory[" in s:
+                if "advance_memory[" in s or "goto " in s:
                     return False
                 continue
             if isinstance(inst, BsAdvance):
@@ -172,6 +173,7 @@ class CudaGenerator(Generator):
     ) -> None:
         use_shfl_adv = bool(cfg.GLOBAL_CONFIG["shfl_sync_advance"])
         use_warp_halo = bool(getattr(self, "_active_warp_halo", False))
+        use_prefetch = bool(getattr(self, "_active_prefetch_basis", False))
         block_size = cfg.GLOBAL_CONFIG["block_size"][0]
         max_advance_offset_all = cfg.GLOBAL_CONFIG["pass_cc_advanced_max"]
         n_warps = (block_size + 31) // 32
@@ -186,11 +188,15 @@ class CudaGenerator(Generator):
                 and inst.dymatic_offset is None
                 and inst.shared_adv_mem_offset == "0"
             ):
+                carry_idx = getattr(self, "_wh_carry_idx", 0)
+                self._wh_carry_idx = carry_idx + 1
                 inst.use_warp_halo = True
+                inst.warp_halo_carry_var = f"_wh_carry_{carry_idx}"
                 try:
                     inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
                 finally:
                     inst.use_warp_halo = False
+                    inst.warp_halo_carry_var = None
             elif (
                 use_shfl_adv
                 and isinstance(inst, BsAdvance)
@@ -206,6 +212,18 @@ class CudaGenerator(Generator):
                     inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
                 finally:
                     inst.carry_buf_offset = None
+            elif (
+                use_prefetch
+                and isinstance(inst, BsStreamLoad)
+                and (inst.stream_index == "idx" or inst.stream_index.startswith("idx "))
+            ):
+                ret_name = inst.get_var_name_cuda(var_name_map, inst.ret)
+                op1_name = inst.get_var_name_cuda(var_name_map, inst.operand1)
+                pf_expr = inst.stream_index.replace("idx", "_pf_idx", 1)
+                inst_string = (
+                    f"{indent}{inst.ret_type}{ret_name} = _pf_{ret_name};\n"
+                    f"{indent}_pf_{ret_name} = (_pf_idx < _warp_end) ? {op1_name}[{pf_expr}] : 0U;"
+                )
             else:
                 inst_string = inst.lower_to_cuda(var_name_map, indent, var_define_map)
             if inst.ret is not None and var_name_map.get(inst.ret) == "SOT":
@@ -283,12 +301,60 @@ class CudaGenerator(Generator):
                 for sub in insts[-1].body_1.body:
                     if sub.type == BsInstType.STREAMSTORE:
                         sub.warp_halo = True  # type: ignore[attr-defined]
+            num_wh_carries = sum(
+                1
+                for inst in insts
+                if isinstance(inst, BsAdvance)
+                and inst.operation.startswith("BSAdvanceRightFunctionSync")
+                and inst.operand2 == 1
+                and inst.dymatic_offset is None
+                and inst.shared_adv_mem_offset == "0"
+            )
+            use_prefetch = bool(cfg.GLOBAL_CONFIG["prefetch_basis"])
+            self._active_prefetch_basis = use_prefetch
+            self._wh_carry_idx = 0
+            carry_decls = [
+                f"{indent2}uint32_t _wh_carry_{k} = 0U;"
+                for k in range(num_wh_carries)
+            ]
+            indent3 = indent2 + "    "
+            pf_decls: list[str] = []
+            pf_step_line: list[str] = []
+            if use_prefetch:
+                pf_step_line = [f"{indent3}uint32_t _pf_idx = _base + 32U + _lane_id;"]
+                for inst in insts:
+                    if isinstance(inst, BsStreamLoad) and (
+                        inst.stream_index == "idx"
+                        or inst.stream_index.startswith("idx ")
+                    ):
+                        ret_name = inst.get_var_name_cuda(var_name_map, inst.ret)
+                        op1_name = inst.get_var_name_cuda(var_name_map, inst.operand1)
+                        init_expr = inst.stream_index.replace("idx", "_init_idx", 1)
+                        pf_decls.append(
+                            f"{indent2}uint32_t _pf_{ret_name} = (_init_idx < _warp_end) ? {op1_name}[{init_expr}] : 0U;"
+                        )
+            # Keep every warp load/store 32-word (128B) aligned; warps > 0 run one
+            # aligned prologue block at _warp_start - 32U to seed carry registers.
             input_loop_start = [
                 f"{indent}__shared__ uint32_t zero_flag;",
-                f"{indent}for (uint32_t _base = 0U; _base < n_unit_basic; _base += (blockDim.x >> 5) * 31U) {{",
-                f"{indent2}uint32_t idx = _base + (threadIdx.x >> 5) * 31U + (threadIdx.x & 31U);",
+                f"{indent}uint32_t _num_warps = blockDim.x >> 5;",
+                f"{indent}uint32_t _warp_id = threadIdx.x >> 5;",
+                f"{indent}uint32_t _lane_id = threadIdx.x & 31U;",
+                f"{indent}uint32_t _chunk = ((n_unit_basic + _num_warps - 1U) / _num_warps + 31U) & ~31U;",
+                f"{indent}uint32_t _warp_start = _warp_id * _chunk;",
+                f"{indent}uint32_t _warp_end = (_warp_start + _chunk < n_unit_basic) ? (_warp_start + _chunk) : n_unit_basic;",
+                f"{indent}if (_warp_start < n_unit_basic) {{",
+                f"{indent2}uint32_t _loop_start = (_warp_start > 0U) ? (_warp_start - 32U) : 0U;",
+                *([f"{indent2}uint32_t _init_idx = _loop_start + _lane_id;"] if use_prefetch else []),
+                *carry_decls,
+                *pf_decls,
+                f"{indent2}for (uint32_t _base = _loop_start; _base < _warp_end; _base += 32U) {{",
+                f"{indent3}uint32_t idx = _base + _lane_id;",
+                f"{indent3}bool _do_store = (_base >= _warp_start);",
+                *pf_step_line,
             ]
             input_loop_end = [
+                f"{indent2}}}",
                 f"{indent}}}",
             ]
         elif graph_break_type == -1:
@@ -320,7 +386,7 @@ class CudaGenerator(Generator):
                     f"{indent}__shared__ uint32_t zero_flag;",
                     f"{indent}uint32_t iter_number = 0;",
                     f"{indent}uint32_t loop_counter = 0;",
-                    f"{indent}for (uint32_t idx = threadIdx.x, _store_offset = 0U; idx < n_unit_basic + threadIdx.x; _store_offset = (blockDim.x > max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) ? max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) : blockDim.x - 1), idx = idx + (blockDim.x - _store_offset)) {{",
+                    f"{indent}for (uint32_t idx = threadIdx.x, _store_offset = 0U; idx < n_unit_basic + threadIdx.x; _store_offset = (blockDim.x > ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) ? ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) : (blockDim.x > 8u ? blockDim.x - 8u : 1u)), idx = idx + (blockDim.x - _store_offset)) {{",
                     f"{indent2}__syncthreads();",
                     f"{indent2}if (threadIdx.x == 0) {{ dynamic_adv_offset = 0; }}",
                 ]
@@ -341,7 +407,7 @@ class CudaGenerator(Generator):
                     f"{indent}__shared__ uint32_t dynamic_adv_offset;",
                     f"{indent}__shared__ uint32_t zero_flag;",
                     f"{indent}uint32_t loop_counter = 0;",
-                    f"{indent}for (uint32_t idx = threadIdx.x, _store_offset = 0U; idx < n_unit_basic + threadIdx.x; _store_offset = (blockDim.x > max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) ? max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) : blockDim.x - 1), idx = idx + (blockDim.x - _store_offset)) {{",
+                    f"{indent}for (uint32_t idx = threadIdx.x, _store_offset = 0U; idx < n_unit_basic + threadIdx.x; _store_offset = (blockDim.x > ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) ? ((max(2u, (dynamic_adv_offset + {max_advance_num} + 32) / 32 + 1) + 7u) & ~7u) : (blockDim.x > 8u ? blockDim.x - 8u : 1u)), idx = idx + (blockDim.x - _store_offset)) {{",
                     f"{indent2}__syncthreads();",
                     f"{indent2}if (threadIdx.x == 0) {{ dynamic_adv_offset = 0; }}",
                 ]
@@ -369,9 +435,11 @@ class CudaGenerator(Generator):
             )
         else:
             self.add_lines(file_handler, input_loop_start)
-            self.low_insts(insts, var_name_map, var_define_map, indent2, file_handler)
+            body_indent = indent2 + "    " if (graph_break_type == -1 and warp_halo_eligible) else indent2
+            self.low_insts(insts, var_name_map, var_define_map, body_indent, file_handler)
             self.add_lines(file_handler, input_loop_end)
         self._active_warp_halo = False
+        self._active_prefetch_basis = False
         self.add_lines(file_handler, f"{indent}__syncthreads();")
 
     # tmp_stream_map : offset, [var_stream_id]

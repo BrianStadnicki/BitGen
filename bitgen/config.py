@@ -42,6 +42,7 @@ class Config(TypedDict):
     funnelshift_r: bool
     shfl_sync_advance: bool
     warp_halo_advance: bool
+    prefetch_basis: bool
     matchstar: bool
     
 
@@ -107,6 +108,7 @@ GLOBAL_CONFIG: Config = {
     "funnelshift_r": False,
     "shfl_sync_advance": False,
     "warp_halo_advance": False,
+    "prefetch_basis": False,
     "backend": "cuda",
     "matchstar": False,
 

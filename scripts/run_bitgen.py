@@ -632,6 +632,13 @@ def main() -> None:
     )
 
     args_parser.add_argument(
+        "--prefetch-basis",
+        default=False,
+        action='store_true',
+        help="Software-pipeline basis/tmp_streams global loads one iteration ahead inside warp-halo loops"
+    )
+
+    args_parser.add_argument(
         "--matchstar",
         default=False,
         action='store_true',
@@ -713,6 +720,7 @@ def main() -> None:
     cfg.GLOBAL_CONFIG["funnelshift_r"] = args.funnelshift_r
     cfg.GLOBAL_CONFIG["shfl_sync_advance"] = args.shfl_sync_advance
     cfg.GLOBAL_CONFIG["warp_halo_advance"] = args.warp_halo_advance
+    cfg.GLOBAL_CONFIG["prefetch_basis"] = args.prefetch_basis
     cfg.GLOBAL_CONFIG["matchstar"] = args.matchstar
     cfg.GLOBAL_CONFIG["pass_remat_bitwise"] = args.pass_remat_bitwise
 

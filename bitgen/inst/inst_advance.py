@@ -16,6 +16,7 @@ class BsAdvance(BsInst):
         self.shared_adv_mem_offset: str = "0"
         self.carry_buf_offset: str | None = None
         self.use_warp_halo: bool = False
+        self.warp_halo_carry_var: str | None = None
 
     def lower_to_bitstream(self, var_map: dict[int | str | tuple[int, ...], str], indent: str = "") -> str:
         ret = self.get_var_name(var_map, self.ret)
@@ -55,7 +56,10 @@ class BsAdvance(BsInst):
         if self.operation == "BSAdvanceLeftStream":
             code = f"{indent}{self.ret_type}{ret} = BSAdvanceLeftStream(tmp_streams, idx, n_unit_basic, {operand2});"
         elif self.use_warp_halo:
-            code = f"{indent}{self.ret_type}{ret} = BSAdvanceRight1_warp({operand1});"
+            if self.warp_halo_carry_var is not None:
+                code = f"{indent}{self.ret_type}{ret} = BSAdvanceRight1_warp_carry({operand1}, {self.warp_halo_carry_var});"
+            else:
+                code = f"{indent}{self.ret_type}{ret} = BSAdvanceRight1_warp({operand1});"
         elif self.carry_buf_offset is not None:
             code = f"{indent}{self.ret_type}{ret} = BSAdvanceRight1_shfl_db({operand1}, advance_memory + {self.carry_buf_offset});"
         else:

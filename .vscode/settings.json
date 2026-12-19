@@ -8,4 +8,7 @@
     "python.analysis.typeCheckingMode": "strict",
     "cmake.sourceDirectory": "/workspaces/BitGen/hscompile",
     "nsight.cuda.languageSupport.provider": "clangd",
+    "python.analysis.exclude": [
+        ".cache_bitgen"
+    ],
 }
