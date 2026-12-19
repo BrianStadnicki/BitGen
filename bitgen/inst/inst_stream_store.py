@@ -34,7 +34,7 @@ class BsStreamStore(BsInst):
         else:
             if self.stream_index == "idx":
                 if self.warp_halo:
-                    code = f"{indent}if (_do_store) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
+                    code = f"{indent}if (idx == 0U || (threadIdx.x & 31U) > 0U) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
                 else:
                     code = f"{indent}if (threadIdx.x >= _store_offset) {{ {self.ret_type}{ret}[{self.stream_index}] = {operand1}; }}"
             else:

@@ -354,17 +354,6 @@ static __device__ __forceinline__ uint32_t BSAdvanceRight1_warp(
   return __funnelshift_r(bs_input, prev, 1);
 }
 
-// Carry-preserving 1-bit right advance for 32-word-aligned warp-contiguous chunks.
-static __device__ __forceinline__ uint32_t BSAdvanceRight1_warp_carry(
-    uint32_t bs_input, uint32_t &carry) {
-  uint32_t prev = __shfl_up_sync(0xFFFFFFFFU, bs_input, 1);
-  if ((threadIdx.x & 31U) == 0U) {
-    prev = carry;
-  }
-  carry = __shfl_sync(0xFFFFFFFFU, bs_input, 31);
-  return __funnelshift_r(bs_input, prev, 1);
-}
-
 static __device__ __noinline__ uint32_t bs_scan_to(
     uint32_t cur, uint32_t m, uint32_t *advance_memory) {
   uint32_t not_m = ~m;
