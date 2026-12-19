@@ -121,6 +121,127 @@ class short_circuit_pass:
                 unique_and_chain.append(and_chains[a_id])
         return unique_and_chain
 
+    def _hoist_escaping_pure_bitwise(
+        self,
+        insts: list[BsInst],
+        and_chains: list[list[int]],
+        short_circuit_start_pos: int,
+    ) -> list[BsInst]:
+        """Hoist single-def pure-bitwise defs that escape short-circuit regions.
+
+        Moving these definitions right before the chain's start_node avoids
+        duplicating DAGs (unlike rematerialization) while letting the
+        downstream use_var_map check accept long literal chains.
+        """
+        pure_types = (
+            BsInstType.NOT,
+            BsInstType.AND,
+            BsInstType.OR,
+            BsInstType.XOR,
+            BsInstType.ASSIGN,
+        )
+        def_counts: dict[OperandValue, int] = {}
+        def_pos: dict[OperandValue, int] = {}
+        use_var_map: dict[OperandValue, list[int]] = {}
+        for inst_id, inst in enumerate(insts):
+            if inst.type in (BsInstType.WHILE, BsInstType.STR):
+                continue
+            if inst.ret != -1:
+                def_counts[inst.ret] = def_counts.get(inst.ret, 0) + 1
+                def_pos[inst.ret] = inst_id
+            n_ops = 1 if inst.type == BsInstType.ADVANCE else inst.n_operand
+            for op in inst.operands[:n_ops]:
+                if op in use_var_map:
+                    use_var_map[op].append(inst_id)
+                else:
+                    use_var_map[op] = [inst_id]
+
+        # Collect (inst_idx -> target_start_idx) for non-overlapping chains.
+        hoist_target: dict[int, int] = {}
+        accepted_spans: list[list[int]] = []
+        for and_chain in and_chains:
+            start_node = and_chain[short_circuit_start_pos]
+            end_node = and_chain[-1]
+            if self.check_and_chain_overlap(start_node, end_node, accepted_spans):
+                continue
+            chain_set = set(and_chain)
+            escaping: list[int] = []
+            for idx in range(start_node + 1, end_node):
+                inst = insts[idx]
+                if inst.type == BsInstType.STR:
+                    continue
+                ret_id = inst.ret
+                uses = use_var_map.get(ret_id)
+                if uses and any(u > end_node for u in uses):
+                    escaping.append(idx)
+            if not escaping:
+                accepted_spans.append([start_node, end_node])
+                continue
+
+            # Walk backward to build the pure-bitwise closure inside (start_node, end_node).
+            to_hoist: set[int] = set()
+            stack = list(escaping)
+            can_hoist = True
+            while stack:
+                idx = stack.pop()
+                if idx in to_hoist:
+                    continue
+                if idx in chain_set:
+                    can_hoist = False
+                    break
+                inst = insts[idx]
+                if inst.type not in pure_types:
+                    can_hoist = False
+                    break
+                if def_counts.get(inst.ret, 0) != 1:
+                    can_hoist = False
+                    break
+                to_hoist.add(idx)
+                for op in inst.operands[: inst.n_operand]:
+                    if isinstance(op, int):
+                        d = def_pos.get(op)
+                        if d is None or def_counts.get(op, 0) != 1:
+                            # Allow constants/params not in def_pos? No, only hoist if defined <= start_node.
+                            if d is None and op != 0:
+                                can_hoist = False
+                                break
+                        elif d == start_node:
+                            # Hoisted defs are inserted before start_node, so they cannot read start_node.
+                            can_hoist = False
+                            break
+                        elif d > start_node:
+                            if d > end_node:
+                                can_hoist = False
+                                break
+                            stack.append(d)
+                if not can_hoist:
+                    break
+            if can_hoist and to_hoist:
+                accepted_spans.append([start_node, end_node])
+                for idx in to_hoist:
+                    prev = hoist_target.get(idx)
+                    if prev is None or start_node < prev:
+                        hoist_target[idx] = start_node
+
+        if not hoist_target:
+            return insts
+
+        by_target: dict[int, list[int]] = {}
+        for idx, target in hoist_target.items():
+            by_target.setdefault(target, []).append(idx)
+        for target in by_target:
+            by_target[target].sort()
+
+        rebuilt: list[BsInst] = []
+        for idx, inst in enumerate(insts):
+            if idx in by_target:
+                for h_idx in by_target[idx]:
+                    rebuilt.append(insts[h_idx])
+            if idx in hoist_target:
+                continue
+            rebuilt.append(inst)
+        return rebuilt
+
     def run(
         self, insts: list[BsInst], var_name_map: VarNameMap
     ) -> tuple[list[BsInst], VarNameMap]:
@@ -189,6 +310,54 @@ class short_circuit_pass:
         # Sort by chain length
         new_and_chains = sorted(new_and_chains, key=len, reverse=True)
         and_chains = new_and_chains
+
+        # Hoist pure-bitwise defs that escape candidate chains so long literal chains
+        # can be short-circuited without duplicating instructions.
+        hoisted_insts = self._hoist_escaping_pure_bitwise(
+            insts, and_chains, short_circuit_start_pos
+        )
+        if hoisted_insts is not insts:
+            insts = hoisted_insts
+            new_insts = insts.copy()
+            G = build_graph(insts, var_name_map)
+            and_chains = self.get_and_chains(insts, var_name_map, G)
+            first_adv_inst_pos = -1
+            for inst_id, inst in enumerate(insts):
+                if inst.type == BsInstType.ADVANCE:
+                    first_adv_inst_pos = inst_id
+                    break
+            new_and_chains = []
+            for and_chain in and_chains:
+                for rnode_id, rnode in enumerate(and_chain):
+                    if rnode > first_adv_inst_pos:
+                        new_and_chains.append(and_chain[rnode_id:])
+                        break
+            new_and_chains = [
+                x for x in new_and_chains if len(x) > short_circuit_start_pos + 3
+            ]
+            new_and_chains = self.remove_duplicate_sub_and_chains(new_and_chains)
+            new_and_chains = sorted(new_and_chains, key=len, reverse=True)
+            and_chains = new_and_chains
+            new_and_chains = []
+            for and_chain in and_chains:
+                break_and_chain = []
+                for a_node_id in range(len(and_chain) - 1):
+                    a_node = and_chain[a_node_id]
+                    a_node_next = and_chain[a_node_id + 1]
+                    break_and_chain.append(a_node)
+                    for inst_test in insts[a_node + 1 : a_node_next]:
+                        if inst_test.type in (BsInstType.OR, BsInstType.SCANTHRU):
+                            new_and_chains.append(break_and_chain)
+                            break_and_chain = []
+                            break
+                break_and_chain.append(and_chain[-1])
+                new_and_chains.append(break_and_chain)
+            new_and_chains = [
+                x for x in new_and_chains if len(x) > short_circuit_start_pos + 3
+            ]
+            new_and_chains = self.remove_duplicate_sub_and_chains(new_and_chains)
+            new_and_chains = sorted(new_and_chains, key=len, reverse=True)
+            and_chains = new_and_chains
 
         # Avoid jump over used variables
         use_var_map: dict[OperandValue, list[int]] = {}  # var_id -> [used_inst_id]
