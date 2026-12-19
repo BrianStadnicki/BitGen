@@ -627,6 +627,22 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
                     assert isinstance(call_args, tuple) and len(call_args) == 2
                     assert isinstance(call_args[0], int) and isinstance(call_args[1], int)
                     return BsAdvance((call_args[0], call_args[1]), ret)
+                case "IndexedAdvance":
+                    call_args = operation[1]
+                    assert isinstance(call_args, tuple) and len(call_args) in (2, 3)
+                    strm, index_strm = call_args[0], call_args[1]
+                    shift_amount = call_args[2] if len(call_args) == 3 else 1
+                    assert (
+                        isinstance(strm, int)
+                        and isinstance(index_strm, int)
+                        and isinstance(shift_amount, int)
+                    )
+                    # BitGen lowers mIndexing_0/all-ones advances as fixed byte-stride advances.
+                    if index_strm in (self._parser.add_var("1"), self._parser.add_var("mIndexing_0")):
+                        return BsAdvance((strm, shift_amount), ret)
+                    raise AssertionError(
+                        f"Unsupported IndexedAdvance index stream: {self.var_name_map.get(index_strm, index_strm)}"
+                    )
                 case "AdvanceThenScanTo":
                     call_args = operation[1]
                     assert isinstance(call_args, tuple) and len(call_args) == 2
