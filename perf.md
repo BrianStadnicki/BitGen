@@ -548,3 +548,26 @@ False count: 0
 ```
 
 Fixed
+
+# icgrep pablo options
+
+``` normal
+python ${BITGEN_ROOT}/scripts/run_bitgen.py     -f=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/regex/brill.1chip.icgrep.anml.unique.regex     -i=${BITGEN_ROOT}/datasets/ANMLZoo/Brill/inputs/brill_1MB.input     --input-size=10000 --repeat-input=100 --multi-input=1  --split-input=1 --regex_num_from_file=-1 --regex_group_number=200     --parallel_compile_parabix=1 --backend=cuda --parallel_compile_cuda=1 --parallel_compile_cuda_lto=0     --check 1     --pass-graph-break=-1     --pass-cc-advanced=1 --pass-cc-advanced-max=8     --pass-short-circuit=1 --pass-short-circuit-start=2 --pass-short-circuit-interval=1 --pass-short-circuit-syncpoint=1     --pass-zbs-skipping=syncthreads_or --funnelshift-r --matchstar
+
+----- Timing Data -----
+  group   exe   app       name  exec_num    duration  avg_duration  input_size    throughput     count  ref_count check
+0  None  None  None  transpose         8    0.164148      0.020518    0.953674  47594.244334       NaN        NaN   NaN
+1  None  None  None  run_regex         8  139.655366     17.456921    0.953674     55.941280  452788.0   452788.0  True
+Total count: 452788.0
+Total count ref: 452788.0
+True count: 1
+False count: 0
+```
+
+pablo --BitMovement=Advance        -- 55.933557         -- same 
+pablo --CarryMode=Compressed       -- 55.834542         -- same
+pablo --EnableDistribution         -- 60.529817         -- improved perf
+pablo --BitMovement=Advance --EnableDistribution -- 60.529817   -- same
+pablo --BitMovement=Advance --EnableDistribution --Flatten -- 60.529817   -- same
+
+Distribution law optimisation is good but fails on Snort cases cos of Ternary statements

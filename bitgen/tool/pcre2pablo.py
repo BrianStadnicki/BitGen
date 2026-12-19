@@ -133,6 +133,7 @@ def _icgrep_pablo_flags() -> list[str]:
     return [
         "--countall",
         "--if-insertion-gap=2147483647",
+        "--BitMovement=Advance",
         "--enable-object-cache=0",
         *(["--DisableMatchStar"] if not cfg.GLOBAL_CONFIG["matchstar"] else []),
     ]
