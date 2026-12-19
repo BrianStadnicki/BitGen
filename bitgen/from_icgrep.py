@@ -26,7 +26,7 @@ from .tool.pcre2pablo import (
     run_icgrep_from_file,
 )
 from .tool import global_timer
-from .log import MyLogger
+from .log import MyLogger, update_run_meta
 
 import argparse
 from colorama import Fore, Style
@@ -37,6 +37,7 @@ from pathlib import Path
 import re
 import importlib
 import sys
+import time
 import torch
 from datetime import datetime
 from tqdm import tqdm
@@ -79,6 +80,113 @@ def get_throughput(output: str) -> str:
     else:
         raise Exception("Failed to get throughput.")
     return throughput
+
+
+
+_META_CONFIG_KEYS = (
+    "backend",
+    "input_size",
+    "repeat_input",
+    "multi_input",
+    "split_input",
+    "regex_num_from_file",
+    "regex_group_number",
+    "parallel_compile_parabix",
+    "parallel_compile_cuda",
+    "parallel_compile_cuda_lto",
+    "cuda_block_size",
+    "cuda_register_num",
+    "cuda_register_usage_level",
+    "pass_graph_break",
+    "pass_cc_advanced",
+    "pass_cc_advanced_max",
+    "pass_short_circuit",
+    "pass_short_circuit_start",
+    "pass_short_circuit_interval",
+    "pass_short_circuit_syncpoint",
+    "pass_zbs_skipping",
+    "pass_remat_bitwise",
+    "funnelshift_r",
+    "prefetch_basis",
+    "matchstar",
+    "warmup_iters",
+    "exec_iters",
+    "balance_regex_groups",
+)
+
+
+def _current_code_dir() -> str | None:
+    rel = cfg.GLOBAL_CONFIG.get("__cached_module_path")
+    if not rel:
+        return None
+    return os.path.join(os.getcwd(), str(rel))
+
+
+def _config_snapshot() -> dict[str, Any]:
+    return {k: cfg.GLOBAL_CONFIG.get(k) for k in _META_CONFIG_KEYS if k in cfg.GLOBAL_CONFIG}
+
+
+def _preview_regex_group(group: Any, limit: int = 96) -> str:
+    if isinstance(group, list):
+        text = f"({len(group)} regexes) " + " | ".join(str(r) for r in group[:3])
+    else:
+        text = str(group)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def _record_validation_result(
+    regex: str | list[list[str]],
+    bs_count: int,
+    ref_count: int,
+    bs_array: Sequence[int],
+    ref_array: Sequence[int],
+    cached: bool,
+) -> None:
+    passed = bs_count == ref_count
+    mismatches: list[dict[str, Any]] = []
+    if not passed:
+        for nz_id, nz in enumerate(bs_array):
+            expected = ref_array[nz_id] if nz_id < len(ref_array) else -1
+            if nz != expected:
+                preview = _preview_regex_group(regex[nz_id] if isinstance(regex, list) and nz_id < len(regex) else regex)
+                mismatches.append(
+                    {
+                        "id": nz_id,
+                        "bs_count": int(nz),
+                        "icgrep_count": int(expected),
+                        "delta": int(nz - expected),
+                        "preview": preview,
+                    }
+                )
+        MyLogger.stage(
+            "validation",
+            f"FAILED bs={bs_count} ref={ref_count} delta={bs_count - ref_count:+d} "
+            f"mismatched_groups={len(mismatches)}",
+            level="ERROR",
+        )
+        for m in mismatches[:10]:
+            MyLogger.error(
+                f"  group[{m['id']}]: bs={m['bs_count']} ref={m['icgrep_count']} "
+                f"delta={m['delta']:+d} :: {m['preview']}"
+            )
+    else:
+        tag = " (cached)" if cached else ""
+        MyLogger.stage("validation", f"PASSED count={bs_count}{tag}")
+
+    code_dir = _current_code_dir()
+    if code_dir is not None:
+        update_run_meta(
+            code_dir,
+            {
+                "validation": {
+                    "passed": passed,
+                    "bs_count": int(bs_count),
+                    "icgrep_count": int(ref_count),
+                    "cached": cached,
+                    "mismatches": mismatches[:20],
+                }
+            },
+        )
 
 
 def validation(
@@ -139,17 +247,21 @@ def validation(
             validation_count = cached["validation_count"]
             validation_array = cached["validation_array"]
             global_timer.append_data("run_regex", "ref_count", validation_count)
-            if validation_count != result.get_count():
+            bs_count = result.get_count()
+            bs_array = result.get_count_array()
+            if validation_count != bs_count:
                 print(
-                    f"{Fore.RED}Validation Failed: bs_count: {result.get_count()}, icgrep_count: {validation_count}{Style.RESET_ALL}"
+                    f"{Fore.RED}Validation Failed: bs_count: {bs_count}, icgrep_count: {validation_count}{Style.RESET_ALL}"
                 )
                 print(validation_array)
-                for nz_id, nz in enumerate(result.get_count_array()):
+                for nz_id, nz in enumerate(bs_array):
                     if nz != validation_array[nz_id]:
                         print(f"Count array {nz_id}: {nz} Expected: {validation_array[nz_id]}")
                         print(f"    {regex[nz_id]}") # pyright: ignore[reportPossiblyUnboundVariable]
+                _record_validation_result(regex, bs_count, validation_count, bs_array, validation_array, cached=True)
                 return False
-            print(f"Validation Passed: count {result.get_count()} (cached)")
+            print(f"Validation Passed: count {bs_count} (cached)")
+            _record_validation_result(regex, bs_count, validation_count, bs_array, validation_array, cached=True)
             return True
 
     validation_count = 0
@@ -201,19 +313,22 @@ def validation(
         )
 
     global_timer.append_data("run_regex", "ref_count", validation_count)
-    if validation_count != result.get_count():
+    bs_count = result.get_count()
+    bs_array = result.get_count_array()
+    if validation_count != bs_count:
         print(
-            f"{Fore.RED}Validation Failed: bs_count: {result.get_count()}, icgrep_count: {validation_count}{Style.RESET_ALL}"
+            f"{Fore.RED}Validation Failed: bs_count: {bs_count}, icgrep_count: {validation_count}{Style.RESET_ALL}"
         )
         print(validation_array)
-        for nz_id, nz in enumerate(result.get_count_array()):
+        for nz_id, nz in enumerate(bs_array):
             if nz != validation_array[nz_id]:
                 print(f"Count array {nz_id}: {nz} Expected: {validation_array[nz_id]}")
                 print(f"    {regex[nz_id]}") # pyright: ignore[reportPossiblyUnboundVariable]
-
+        _record_validation_result(regex, bs_count, validation_count, bs_array, validation_array, cached=False)
         return False
     else:
-        print(f"Validation Passed: count {result.get_count()}")
+        print(f"Validation Passed: count {bs_count}")
+        _record_validation_result(regex, bs_count, validation_count, bs_array, validation_array, cached=False)
         return True
 
 
@@ -379,6 +494,7 @@ def pablo_list2kernel(
     basic_stream_tensor: torch.Tensor | None = None,
 ) -> str:
     # pablo to IR
+    t_parse_start = time.time()
     insts_list: list[list[BsInst]] = [[] for _ in range(len(pablo_paths))]
     var_name_map_list: list[VarNameMap] = [{} for _ in range(len(pablo_paths))]
     parallel_pablo2kernel = bool(cfg.GLOBAL_CONFIG.get("parallel_compile_parabix", 1))
@@ -422,7 +538,11 @@ def pablo_list2kernel(
                 insts_list.append(result[0])
                 var_name_map_list.append(result[1])
 
+    parse_passes_s = time.time() - t_parse_start
+    MyLogger.stage("parse+passes", f"completed in {parse_passes_s:.2f}s ({len(pablo_paths)} groups)")
+
     # Lower IR to kernel code
+    t_codegen_start = time.time()
     backend_type = cfg.GLOBAL_CONFIG["backend"]
     print(f"Backend: {backend_type}")
     Gen = create_generator(backend_type)
@@ -434,8 +554,23 @@ def pablo_list2kernel(
     )
     create_symbolic_link_to_code()
     kernel_path = gen.lower(input_path=input_path)
-    # For debug, create symbolic link to the cache file
-
+    codegen_s = time.time() - t_codegen_start
+    MyLogger.stage("codegen", f"backend={backend_type} completed in {codegen_s:.2f}s")
+    code_dir = _current_code_dir()
+    if code_dir is not None:
+        update_run_meta(
+            code_dir,
+            {
+                "timings": {
+                    "parse_passes_s": round(parse_passes_s, 4),
+                    "codegen_s": round(codegen_s, 4),
+                },
+                "kernel": {
+                    "tmp_streams_num": int(getattr(gen, "tmp_streams_num", 0)),
+                    "uses_utf8_index": bool(getattr(gen, "uses_utf8_index", False)),
+                },
+            },
+        )
     return kernel_path
 
 
@@ -604,6 +739,7 @@ def compile_regex_group_list(
     pablo_regexes: list[list[str] | None] = [None] * len(regex_group_list)
     print("pcrefile2pablo")
 
+    t_pablo_start = time.time()
     parallel = cfg.GLOBAL_CONFIG["parallel_compile_parabix"]
     if not cfg.GLOBAL_CONFIG["use_cached_code"]:
         reset_pablo_cache_stats()
@@ -648,6 +784,27 @@ def compile_regex_group_list(
                 f"[pcre2pablo] Summary: Failed to compile {len(regex_group_list) - len(pablo_paths)} regex groups."
             )
 
+    pcre2pablo_s = time.time() - t_pablo_start
+    MyLogger.stage("pcre2pablo", f"completed in {pcre2pablo_s:.2f}s ({len(regex_group_list)} groups)")
+    code_dir = _current_code_dir()
+    if code_dir is not None:
+        update_run_meta(
+            code_dir,
+            {
+                "cache_code_dir": code_dir,
+                "timestamp": datetime.now().isoformat(timespec="seconds"),
+                "config": _config_snapshot(),
+                "input": {
+                    "input_path": os.path.abspath(input_path),
+                    "regex_group_count": len(regex_group_list),
+                    "group_sizes": [len(g) for g in regex_group_list],
+                    "group_previews": [_preview_regex_group(g) for g in regex_group_list[:20]],
+                },
+                "timings": {
+                    "pcre2pablo_s": round(pcre2pablo_s, 4),
+                },
+            },
+        )
     print("pablo2kernel")
     kernel_path = pablo_list2kernel(
         pablo_regexes,
@@ -724,6 +881,41 @@ def run_regex_kernel(
     avg_duration = global_timer.get_value("run_regex", "avg_duration")
     throughput = input_size / avg_duration * 1024  # MB/s
     global_timer.append_data("run_regex", "throughput", throughput)
+    code_dir = _current_code_dir()
+    if code_dir is not None:
+        n_unit_basic = int(basic_stream_tensor.size(-1))
+        n_char = int(n_unit_basic * basic_stream_tensor.element_size() * 8)
+        kernel_meta: dict[str, Any] = {
+            "regex_func_num": int(regex_func_num),
+            "tmp_streams_num": int(tmp_streams.size(2)) if tmp_streams is not None and tmp_streams.dim() >= 3 else 0,
+        }
+        if kernel_handle is not None:
+            for attr in ("grid_size", "block_size", "utf8_grid_size", "utf8_block_size"):
+                val = getattr(kernel_handle, attr, None)
+                if val is not None:
+                    kernel_meta[attr] = list(val)
+        update_run_meta(
+            code_dir,
+            {
+                "input": {
+                    "input_path": os.path.abspath(input_path),
+                    "basic_shape": list(basic_stream_tensor.shape),
+                    "n_unit_basic": n_unit_basic,
+                    "n_char": n_char,
+                    "input_mb": round(float(input_size), 4),
+                },
+                "kernel": kernel_meta,
+                "timings": {
+                    "run_regex_ms": round(float(avg_duration), 4),
+                    "throughput_mb_s": round(float(throughput), 2),
+                },
+            },
+        )
+    MyLogger.stage(
+        "summary",
+        f"run_regex avg={avg_duration:.3f}ms throughput={throughput:.1f}MB/s "
+        f"groups={regex_func_num} input={input_size:.2f}MB cache={code_dir or '-'}",
+    )
     # Validation
     if cfg.GLOBAL_CONFIG["validation"]:
         print("Validation")

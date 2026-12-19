@@ -16,6 +16,8 @@ from cuda.bindings.runtime import (
 )
 
 import os
+import re
+import statistics
 import numpy as np
 from numpy.typing import NDArray
 import torch
@@ -23,9 +25,80 @@ import time
 import concurrent.futures
 from tqdm import tqdm
 
-from ...log import MyLogger
+from ...log import MyLogger, update_run_meta
 from ...tool.command_tool import exe_command
 from ... import config as cfg
+
+
+
+_PTXAS_FN_RE = re.compile(
+    r"ptxas info\s*:\s*(?:Compiling entry function|Function properties for)\s+'?([^'\s]+)'?"
+)
+_PTXAS_REGS_RE = re.compile(r"Used\s+(\d+)\s+registers")
+_PTXAS_SPILL_RE = re.compile(
+    r"(\d+)\s+bytes stack frame,\s*(\d+)\s+bytes spill stores,\s*(\d+)\s+bytes spill loads"
+)
+_PTXAS_SMEM_RE = re.compile(r"(\d+)\s+bytes smem")
+
+
+def _summarize_ptxas_logs(entries: list[tuple[str, str]]) -> dict[str, Any]:
+    """Parse ptxas stderr lines across compiled units into a concise resource summary."""
+    regs: list[int] = []
+    smems: list[int] = []
+    spills: list[dict[str, Any]] = []
+    for label, text in entries:
+        cur_fn = label
+        cur_stack = 0
+        cur_spill_st = 0
+        cur_spill_ld = 0
+        for line in text.splitlines():
+            m_fn = _PTXAS_FN_RE.search(line)
+            if m_fn:
+                cur_fn = m_fn.group(1)
+                continue
+            m_sp = _PTXAS_SPILL_RE.search(line)
+            if m_sp:
+                cur_stack = int(m_sp.group(1))
+                cur_spill_st = int(m_sp.group(2))
+                cur_spill_ld = int(m_sp.group(3))
+                continue
+            m_reg = _PTXAS_REGS_RE.search(line)
+            if m_reg:
+                reg_count = int(m_reg.group(1))
+                regs.append(reg_count)
+                m_sm = _PTXAS_SMEM_RE.search(line)
+                smem_val = int(m_sm.group(1)) if m_sm else 0
+                smems.append(smem_val)
+                if cur_stack > 0 or cur_spill_st > 0 or cur_spill_ld > 0:
+                    spills.append(
+                        {
+                            "unit": label,
+                            "function": cur_fn,
+                            "regs": reg_count,
+                            "smem": smem_val,
+                            "stack_bytes": cur_stack,
+                            "spill_store_bytes": cur_spill_st,
+                            "spill_load_bytes": cur_spill_ld,
+                        }
+                    )
+                cur_stack = 0
+                cur_spill_st = 0
+                cur_spill_ld = 0
+
+    spills.sort(
+        key=lambda x: (x["spill_store_bytes"] + x["spill_load_bytes"], x["stack_bytes"]),
+        reverse=True,
+    )
+    return {
+        "units": len(entries),
+        "functions": len(regs),
+        "min_regs": min(regs) if regs else 0,
+        "median_regs": float(statistics.median(regs)) if regs else 0.0,
+        "max_regs": max(regs) if regs else 0,
+        "max_smem": max(smems) if smems else 0,
+        "spill_count": len(spills),
+        "top_spills": spills[:10],
+    }
 
 
 def _cudaGetErrorEnum(error: Any) -> Any:
@@ -264,9 +337,28 @@ class CUDA_Kernel:
 
         MyLogger.info("[Compilation] Compiling CUDA code...")
         time_start = time.time()
-        _ = self.parallel_compile_cmd(cmds)
-        time_end = time.time()
-        MyLogger.info(f"[Compilation] Compilation time: {time_end - time_start:.2f}s")
+        compile_results = self.parallel_compile_cmd(cmds)
+        nvcc_s = time.time() - time_start
+        MyLogger.info(f"[Compilation] Compilation time: {nvcc_s:.2f}s")
+
+        ptxas_entries: list[tuple[str, str]] = []
+        for cmd_id, proc in compile_results:
+            stderr_text = proc.stderr or ""
+            if stderr_text:
+                unit_name = os.path.basename(self.code_path[cmd_id]) if cmd_id < len(self.code_path) else f"unit_{cmd_id}"
+                ptxas_entries.append((unit_name, stderr_text))
+        nvcc_summary = _summarize_ptxas_logs(ptxas_entries)
+        if nvcc_summary["functions"] > 0:
+            MyLogger.stage(
+                "nvcc",
+                f"regs min/med/max={nvcc_summary['min_regs']}/{nvcc_summary['median_regs']:.0f}/{nvcc_summary['max_regs']}, "
+                f"max_smem={nvcc_summary['max_smem']}B, spills={nvcc_summary['spill_count']}/{nvcc_summary['functions']}",
+            )
+            for item in nvcc_summary["top_spills"][:5]:
+                MyLogger.debug(
+                    f"[nvcc-spill] {item['unit']} ({item['function']}): regs={item['regs']} "
+                    f"stack={item['stack_bytes']}B st={item['spill_store_bytes']}B ld={item['spill_load_bytes']}B"
+                )
 
         arch_arg = f"-arch=sm_{major}{minor}"
         if use_lto:
@@ -285,6 +377,7 @@ class CUDA_Kernel:
         nvjitlink.complete(handle)
         time_end = time.time()
 
+        nvjitlink_s = time_end - time_start
         cubinSize = nvjitlink.get_linked_cubin_size(handle)
         print("cubinSize:", cubinSize)
         cubin = bytearray(cubinSize)
@@ -297,7 +390,23 @@ class CUDA_Kernel:
         )
         err, utf8_fn = driver.cuModuleGetFunction(self.module, b"ComputeUTF8Index")
         self.utf8_kernel = utf8_fn if err == driver.CUresult.CUDA_SUCCESS else None
-        MyLogger.info(f"[Compilation] cubin loading time: {time_end - time_start:.2f}s")
+        MyLogger.info(f"[Compilation] cubin loading time: {nvjitlink_s:.2f}s")
+        code_dir = os.path.dirname(os.path.dirname(self.code_path[0]))
+        update_run_meta(
+            code_dir,
+            {
+                "timings": {
+                    "nvcc_s": round(nvcc_s, 4),
+                    "nvjitlink_s": round(nvjitlink_s, 4),
+                },
+                "nvcc": {
+                    "cubin_size": cubinSize,
+                    "use_lto": bool(use_lto),
+                    "compute_capability": f"{major}{minor}",
+                    "resources": nvcc_summary,
+                },
+            },
+        )
 
     def init(self) -> None:
         if self.parallel_compile:
