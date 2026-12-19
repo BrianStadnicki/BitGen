@@ -184,6 +184,21 @@
     ]
   },
   {
+    "name": "protomata_cmp_not",
+    "regex_file": "datasets_small/protomata_cmp_not.regex",
+    "input_file": "datasets/ANMLZoo/Protomata/inputs/uniprot_fasta_1MB.input",
+    "args": [
+      "--input-size=4096",
+      "--repeat-input=1",
+      "--multi-input=1",
+      "--split-input=1",
+      "--regex_num_from_file=1",
+      "--regex_group_number=1",
+      "--backend=cuda",
+      "--matchstar"
+    ]
+  },
+  {
     "name": "yara_slice_40",
     "regex_file": "datasets/AutomataZoo/YARA/code/YARA_wide_rules.icgrep.anml.unique.txt",
     "input_file": "datasets/AutomataZoo/YARA/benchmarks/YARA_wide/inputs/malware_malz3.input",

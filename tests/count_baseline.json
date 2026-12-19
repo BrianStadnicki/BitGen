@@ -38,5 +38,13 @@
   "tcp_slice_200": {
     "bs_count": 8,
     "icgrep_count": 8
+  },
+  "protomata_slice_20": {
+    "bs_count": 216,
+    "icgrep_count": 216
+  },
+  "protomata_cmp_not": {
+    "bs_count": 0,
+    "icgrep_count": 0
   }
 }

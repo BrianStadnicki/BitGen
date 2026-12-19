@@ -459,7 +459,7 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
     def var(self, name: str) -> int:
         return self.add_var(name)
 
-    def bit_not(self, op1: int) -> tuple[BsInstType, int]:
+    def bit_not(self, op1: object) -> tuple[BsInstType, object]:
         return (BsInstType.NOT, op1)
 
     def bit_or(self, op1: object, op2: object) -> tuple[BsInstType, object, object]:
@@ -574,17 +574,68 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
             return args[0]
         return (operation, args)
 
+    def _emit_i8_lt(self, threshold: int, ret: int, negate: bool = False) -> list[BsInst]:
+        """Emit unsigned 8-bit comparison `basis < threshold` (or its negation) over MSB-first basis0..7."""
+        if threshold <= 0:
+            const_var = self._parser.add_var("1" if negate else "0")
+            return [BsAssign((const_var,), ret)]
+        if threshold > 255:
+            const_var = self._parser.add_var("0" if negate else "1")
+            return [BsAssign((const_var,), ret)]
+
+        insts: list[BsInst] = []
+        # Walk LSB (i=7, bit 0) -> MSB (i=0, bit 7):
+        #   bit == 1: lt_i = ~b[i] | lt_{i+1}
+        #   bit == 0: lt_i = ~b[i] & lt_{i+1}
+        acc: int | None = None
+        for i in range(7, -1, -1):
+            bit = (threshold >> (7 - i)) & 1
+            if acc is None and bit == 0:
+                continue
+            b_var = self._parser.add_var(f"basis{i}")
+            not_b = self._new_tmp("i8_not")
+            insts.append(BsNot((b_var,), not_b))
+            if acc is None:
+                acc = not_b
+            else:
+                out_var = ret if (i == 0 and not negate) else self._new_tmp("i8_lt")
+                if bit:
+                    insts.append(BsOr((not_b, acc), out_var))
+                else:
+                    insts.append(BsAnd((not_b, acc), out_var))
+                acc = out_var
+
+        assert acc is not None
+        if negate:
+            insts.append(BsNot((acc,), ret))
+        elif acc != ret:
+            insts.append(BsAssign((acc,), ret))
+        return insts
+
     def _emit_cmp_op(self, tree: lark.Tree[object], ret: int) -> list[BsInst]:
         lhs, op_tok, rhs = tree.children
         assert isinstance(lhs, int) and isinstance(rhs, int)
         op_str = str(op_tok)
         basis7_var = self._parser.add_var("basis7")
         i8_val: int | None = None
+        swapped = False
         if lhs == basis7_var and rhs in self._i8_repeats:
             i8_val = self._i8_repeats[rhs]
         elif rhs == basis7_var and lhs in self._i8_repeats:
             i8_val = self._i8_repeats[lhs]
+            swapped = True
         if i8_val is not None:
+            if swapped:
+                flip_map = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
+                op_str = flip_map.get(op_str, op_str)
+            if op_str in ("<", "<=", ">", ">="):
+                if op_str == "<":
+                    return self._emit_i8_lt(i8_val, ret, negate=False)
+                if op_str == "<=":
+                    return self._emit_i8_lt(i8_val + 1, ret, negate=False)
+                if op_str == ">=":
+                    return self._emit_i8_lt(i8_val, ret, negate=True)
+                return self._emit_i8_lt(i8_val + 1, ret, negate=True)
             insts: list[BsInst] = []
             terms: list[int] = []
             for i in range(8):
@@ -616,32 +667,28 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
             return [BsXor((lhs, rhs), ret)]
         raise AssertionError(f"Unsupported cmp_op: {op_str}")
 
+    def _emit_operand(self, expr: object, target: int | None = None) -> tuple[list[BsInst], int]:
+        if isinstance(expr, int):
+            return [], expr
+        if isinstance(expr, lark.Tree) and getattr(expr, "data", None) == "cmp_op":
+            out_id = target if target is not None else self._new_tmp("cmp")
+            return self._emit_cmp_op(expr, out_id), out_id
+        if isinstance(expr, tuple):
+            op = expr[0]
+            out_id = target if target is not None else self._new_tmp("bin")
+            if op == BsInstType.NOT:
+                assert len(expr) == 2
+                inner_insts, inner_id = self._emit_operand(expr[1])
+                return [*inner_insts, BsNot((inner_id,), out_id)], out_id
+            return self._emit_binary_chain(op, expr[1], expr[2], out_id), out_id
+        raise AssertionError(f"Unexpected expression operand: {expr!r}")
+
     def _emit_binary_chain(
         self, op_type: BsInstType, lhs: object, rhs: object, ret: int
     ) -> list[BsInst]:
-        insts: list[BsInst] = []
-        if isinstance(lhs, tuple):
-            tmp = self._new_tmp("bin")
-            insts.extend(self._emit_binary_chain(lhs[0], lhs[1], lhs[2], tmp))
-            lhs_id = tmp
-        elif isinstance(lhs, lark.Tree) and getattr(lhs, "data", None) == "cmp_op":
-            tmp = self._new_tmp("cmp")
-            insts.extend(self._emit_cmp_op(lhs, tmp))
-            lhs_id = tmp
-        else:
-            assert isinstance(lhs, int)
-            lhs_id = lhs
-        if isinstance(rhs, tuple):
-            tmp = self._new_tmp("bin")
-            insts.extend(self._emit_binary_chain(rhs[0], rhs[1], rhs[2], tmp))
-            rhs_id = tmp
-        elif isinstance(rhs, lark.Tree) and getattr(rhs, "data", None) == "cmp_op":
-            tmp = self._new_tmp("cmp")
-            insts.extend(self._emit_cmp_op(rhs, tmp))
-            rhs_id = tmp
-        else:
-            assert isinstance(rhs, int)
-            rhs_id = rhs
+        lhs_insts, lhs_id = self._emit_operand(lhs)
+        rhs_insts, rhs_id = self._emit_operand(rhs)
+        insts: list[BsInst] = [*lhs_insts, *rhs_insts]
         if op_type == BsInstType.AND:
             insts.append(BsAnd((lhs_id, rhs_id), ret))
         elif op_type == BsInstType.OR:
@@ -662,12 +709,19 @@ class TreeToBitstream(lark.Transformer[lark.Token, object]):
         if isinstance(operation, int):
             return BsAssign((operation,), ret)
 
+        if isinstance(operation, lark.Tree) and getattr(operation, "data", None) == "cmp_op":
+            cmp_insts = self._emit_cmp_op(operation, ret)
+            return cmp_insts[0] if len(cmp_insts) == 1 else cmp_insts
+
         if isinstance(operation, tuple):
             op = operation[0]
             match op:
                 case BsInstType.NOT:
-                    assert len(operation) == 2 and isinstance(operation[1], int)
-                    return BsNot((operation[1],), ret)
+                    assert len(operation) == 2
+                    inner_insts, inner_id = self._emit_operand(operation[1])
+                    if not inner_insts:
+                        return BsNot((inner_id,), ret)
+                    return [*inner_insts, BsNot((inner_id,), ret)]
                 case BsInstType.OR | BsInstType.AND | BsInstType.XOR:
                     assert len(operation) == 3
                     chain = self._emit_binary_chain(op, operation[1], operation[2], ret)

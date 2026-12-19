@@ -42,17 +42,18 @@ assign_stmt: lvalue? "=" "="? expr
 ?xor_expr: and_expr
          | xor_expr "^" and_expr -> bit_xor
 
-?and_expr: cmp_expr
-         | and_expr "&" cmp_expr -> bit_and
+?and_expr: not_expr
+         | and_expr "&" not_expr -> bit_and
+
+// PabloPrinter::print() emits `~` with no parentheses around comparisons (e.g. `~x < c`).
+?not_expr: "~" not_expr          -> bit_not
+         | cmp_expr
 
 ?cmp_expr: add_expr
          | add_expr CMP_OP add_expr -> cmp_op
 
-?add_expr: unary_expr
-         | add_expr ADD_OP unary_expr -> add_op
-
-?unary_expr: "~" unary_expr      -> bit_not
-           | atom
+?add_expr: atom
+         | add_expr ADD_OP atom -> add_op
 
 ?atom: call
      | extract
