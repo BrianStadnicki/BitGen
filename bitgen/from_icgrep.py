@@ -129,7 +129,7 @@ def validation(
             },
             sort_keys=True,
         ).encode("utf-8")
-        cache_key = hashlib.sha256(key_payload).hexdigest()[:24]
+        cache_key = hashlib.sha256(key_payload).hexdigest()
         cache_dir = Path(".cache_bitgen") / "icgrep_counts"
         cache_file = cache_dir / f"{cache_key}.json"
         if cache_file.exists():

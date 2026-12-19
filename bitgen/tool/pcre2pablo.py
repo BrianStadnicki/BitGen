@@ -106,7 +106,7 @@ def _compute_pablo_cache_key(
         },
         sort_keys=True,
     ).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()[:24]
+    return hashlib.sha256(payload).hexdigest()
 
 
 def _pablo_cache_path(key: str) -> Path:
