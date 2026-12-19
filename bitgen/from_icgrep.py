@@ -16,8 +16,10 @@ from .passes import (
 )
 from . import config as cfg
 from .tool.pcre2pablo import (
+    get_pablo_cache_stats,
     pcre2pablo,
     pcrefile2pablo,
+    reset_pablo_cache_stats,
     run_icgrep,
     run_icgrep_from_file,
 )
@@ -594,6 +596,7 @@ def compile_regex_group_list(
 
     parallel = cfg.GLOBAL_CONFIG["parallel_compile_parabix"]
     if not cfg.GLOBAL_CONFIG["use_cached_code"]:
+        reset_pablo_cache_stats()
         if parallel:
             with concurrent.futures.ThreadPoolExecutor() as executor:
                 # Submit tasks to the executor
@@ -625,6 +628,10 @@ def compile_regex_group_list(
                     pablo_paths[regex_group_id] = pablo_path
                     pablo_regexes[regex_group_id] = regex_group
 
+        cache_hits, cache_misses = get_pablo_cache_stats()
+        MyLogger.info(
+            f"[pablo-cache] {cache_hits} hits, {cache_misses} misses."
+        )
         MyLogger.info(f"[pcre2pablo] Compiled {len(pablo_paths)} regex groups.")
         if len(pablo_paths) < len(regex_group_list):
             MyLogger.warning(

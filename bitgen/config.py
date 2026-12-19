@@ -59,6 +59,7 @@ class Config(TypedDict):
     print_zeros: bool
     validation: int
     use_cached_code: bool
+    use_pablo_cache: bool
     cached_code_dir: str
     __cached_module_path: str
     __cached_path: str
@@ -120,6 +121,7 @@ GLOBAL_CONFIG: Config = {
     "print_zeros": True,
     "validation": 0,
     "use_cached_code": False,
+    "use_pablo_cache": True,
     "cached_code_dir": ".cache_bitgen",
     "__cached_module_path": "kernels/pablo",
     "__cached_path": "",

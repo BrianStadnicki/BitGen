@@ -636,6 +636,12 @@ def main() -> None:
         action="store_true",
         help="Reuse cached code.",
     )
+    args_parser.add_argument(
+        "--no-pablo-cache",
+        default=False,
+        action="store_true",
+        help="Disable caching of icgrep pcre2pablo/pcrefile2pablo output.",
+    )
 
     # Torch
     args_parser.add_argument(
@@ -704,6 +710,7 @@ def main() -> None:
     # cfg.GLOBAL_CONFIG["print_zeros", True)
     cfg.GLOBAL_CONFIG["validation"] = args.check
     cfg.GLOBAL_CONFIG["use_cached_code"] = args.reuse_cache
+    cfg.GLOBAL_CONFIG["use_pablo_cache"] = not args.no_pablo_cache
     # cfg.GLOBAL_CONFIG["cached_code_dir", ".cache_bitgen")
 
     print(cfg.GLOBAL_CONFIG)
