@@ -293,8 +293,12 @@ class short_circuit_pass:
                 a_node = and_chain[a_node_id]
                 a_node_next = and_chain[a_node_id + 1]
                 break_and_chain.append(a_node)
+                chain_rets = {insts[n].ret for n in and_chain}
                 for inst_test in insts[a_node + 1 : a_node_next]:
-                    if inst_test.type in (BsInstType.OR, BsInstType.SCANTHRU):
+                    if inst_test.type == BsInstType.SCANTHRU or (
+                        inst_test.type == BsInstType.OR
+                        and any(op in chain_rets for op in inst_test.operands[: inst_test.n_operand])
+                    ):
                         new_and_chains.append(break_and_chain)
                         break_and_chain = []
                         break
@@ -345,8 +349,12 @@ class short_circuit_pass:
                     a_node = and_chain[a_node_id]
                     a_node_next = and_chain[a_node_id + 1]
                     break_and_chain.append(a_node)
+                    chain_rets = {insts[n].ret for n in and_chain}
                     for inst_test in insts[a_node + 1 : a_node_next]:
-                        if inst_test.type in (BsInstType.OR, BsInstType.SCANTHRU):
+                        if inst_test.type == BsInstType.SCANTHRU or (
+                            inst_test.type == BsInstType.OR
+                            and any(op in chain_rets for op in inst_test.operands[: inst_test.n_operand])
+                        ):
                             new_and_chains.append(break_and_chain)
                             break_and_chain = []
                             break
@@ -496,6 +504,28 @@ class short_circuit_pass:
                             and_inst_id : and_inst_id + short_circuit_interval
                         ]
                     ):
+                        continue
+                    # Skip inserting a barrier-cost check when the tail has fewer than 2 advances
+                    # (and no match_star / scan_thru / while) before the label.
+                    label_pos = last_cc_adv_mem_store_inst_id if last_cc_adv_mem_store_inst_id else end_node
+                    adv_count = 0
+                    has_expensive_tail = False
+                    for k in range(and_node + 1, label_pos + 1):
+                        t = insts[k].type
+                        if t in (
+                            BsInstType.MATCHSTAR,
+                            BsInstType.SCANTHRU,
+                            BsInstType.SCANTHRUSTREAM,
+                            BsInstType.WHILE,
+                        ):
+                            has_expensive_tail = True
+                            break
+                        if t == BsInstType.ADVANCE:
+                            adv_count += 1
+                            if adv_count >= 2:
+                                has_expensive_tail = True
+                                break
+                    if not has_expensive_tail:
                         continue
                     and_inst = insts[and_node]
                     ret_id = and_inst.ret
